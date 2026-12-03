@@ -148,6 +148,8 @@ android {
             excludes += "META-INF/*.SF"
             excludes += "META-INF/*.DSA"
             excludes += "META-INF/*.RSA"
+            // OSGi metadata that two multi-release jars both carry since CameraX 1.5; unused on Android.
+            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
         }
     }
 }
@@ -196,10 +198,10 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
 
     // Camera / QR
-    implementation("androidx.camera:camera-core:1.3.4")
-    implementation("androidx.camera:camera-camera2:1.3.4")
-    implementation("androidx.camera:camera-lifecycle:1.3.4")
-    implementation("androidx.camera:camera-view:1.3.4")
+    implementation("androidx.camera:camera-core:1.5.2")
+    implementation("androidx.camera:camera-camera2:1.5.2")
+    implementation("androidx.camera:camera-lifecycle:1.5.2")
+    implementation("androidx.camera:camera-view:1.5.2")
     // Pure-Java QR encoding and decoding (no Play Services dependency): renders this device's
     // own pairing QR, and (fed from CameraX frames in QRScanActivity) scans the other device's.
     implementation("com.google.zxing:core:3.5.3")

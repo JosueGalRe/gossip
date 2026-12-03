@@ -17,13 +17,15 @@ import Security
 /// - `apps`: the phone's launchable apps (package, label, icon as base64 PNG) while the client has asked for them.
 /// - `clipboard`: a peer's clipboard just landed on this Mac (`deviceId`, `text` cut to 500 characters, or `image`, a
 ///   small PNG thumbnail).
+/// - `clipboard.history`: what peers copied, from `ClipboardHistoryStore` (`enabled`, `entries`: `id`, `text` cut to 500
+///   characters, `date`, `pinned`; pinned first, then newest), on connect and on every change.
 /// - `hotspot.result` (`deviceId`, `ok`) after a `hotspot` request; `error` (`message`) when a mirror or app window fails.
 ///
 /// Client → server: `reply` / `dismiss` (`deviceId`, `id`), `action` (`deviceId`, `id`, `index`), `ring` (`deviceId`),
 /// `open` (`target`: pair, mirror, messages), `media` (`action`, optional `seekMs`), `volume` (`direction`),
 /// `messages.open` / `messages.close`, `messages.thread` (`threadId`), `messages.send` (`phoneId`, `address`, `body`),
-/// `apps` (`deviceId`), `apps.close`, `app.open` (`deviceId`, `package`), `dnd` (`deviceId`, `enabled`) and `hotspot`
-/// (`deviceId`, `enabled`).
+/// `apps` (`deviceId`), `apps.close`, `app.open` (`deviceId`, `package`), `dnd` (`deviceId`, `enabled`), `hotspot`
+/// (`deviceId`, `enabled`) and `clipboard.copy` (`id` of a history entry, copied whole).
 ///
 /// All bookkeeping is on the main queue; each client gets a serial queue for its blocking writes.
 final class DroppyBridge {
@@ -99,6 +101,8 @@ final class DroppyBridge {
     }
 
     func start() {
+        // A test host skips SingleInstanceGuard; binding here would unlink the running Gossip's socket.
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
         guard listenFD < 0, let transport else { return }
         guard openListener() else { return }
 
@@ -121,6 +125,11 @@ final class DroppyBridge {
         clipboard.onRemoteCopy = { [weak self] deviceId, text, png in
             DispatchQueue.main.async { self?.broadcastClipboard(from: deviceId, text: text, png: png) }
         }
+        // Entries and the on/off switch both come through `objectWillChange`; read them on the next turn.
+        ClipboardHistoryStore.shared.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.broadcastClipboardHistory() }
+            .store(in: &cancellables)
 
         // `@Published` fires before the new value is stored, so read it on the next main-queue turn.
         Publishers.Merge5(
@@ -255,6 +264,7 @@ final class DroppyBridge {
         for (deviceId, state) in nowPlaying {
             send(mediaMessage(deviceId: deviceId, state, includeArtwork: true), to: client)
         }
+        send(clipboardHistoryMessage(), to: client)
     }
 
     /// The connecting process must be signed by Droppy's team (Droppy and Droppy Playground both are). Checked by audit
@@ -397,6 +407,11 @@ final class DroppyBridge {
             hotspot.request(deviceId, enable: enabled) { [weak self] ok in
                 self?.broadcast(["type": "hotspot.result", "deviceId": deviceId, "ok": ok])
             }
+        case "clipboard.copy":
+            // Only what the client was shown: a peer's copy, by id, so the whole text and not the 500-character preview.
+            guard let id = string("id", 64).flatMap(UUID.init(uuidString:)),
+                  let entry = ClipboardHistoryStore.shared.entries.first(where: { $0.id == id && $0.remote && !$0.isImage }) else { return }
+            clipboard.copyFromHistory(entry.text)
         default:
             break
         }
@@ -538,6 +553,26 @@ final class DroppyBridge {
         if let png, let thumbnail = Self.thumbnail(png, maxSide: 240) { message["image"] = thumbnail.base64EncodedString() }
         guard message.count > 2 else { return }
         broadcast(message)
+    }
+
+    private func broadcastClipboardHistory() {
+        guard !clients.isEmpty else { return }
+        broadcast(clipboardHistoryMessage())
+    }
+
+    /// Only text peers copied: this Mac's own copies are already in Droppy's clipboard history, and an image entry's
+    /// `text` is just a label ("Image 800×600").
+    private func clipboardHistoryMessage() -> [String: Any] {
+        let store = ClipboardHistoryStore.shared
+        let entries: [[String: Any]] = store.filtered("").filter { $0.remote && !$0.isImage }.prefix(100).map { entry in
+            [
+                "id": entry.id.uuidString,
+                "text": String(entry.text.prefix(500)),
+                "date": entry.date.timeIntervalSince1970,
+                "pinned": entry.pinned,
+            ]
+        }
+        return ["type": "clipboard.history", "enabled": store.isEnabled, "entries": entries]
     }
 
     /// A PNG no larger than `maxSide` on its long edge, for a preview.

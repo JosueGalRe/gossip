@@ -71,6 +71,8 @@ final class DroppyBridge {
     private let clipboard: ClipboardSyncManager
     private let proximity: BLEProximityMonitor
     private let trusted: TrustedDevicesStore
+    /// The phone's song as this Mac's Now Playing session while a client is connected, so Droppy's player follows it.
+    private lazy var phoneNowPlaying = PhoneNowPlaying(media: media)
 
     private var listenFD: Int32 = -1
     private var acceptSource: DispatchSourceRead?
@@ -279,6 +281,7 @@ final class DroppyBridge {
         clients[fd] = client
         clientCountLock.withLock { clientCount = clients.count }
         source.resume()
+        updateNowPlaying()
 
         send(stateMessage(), to: client)
         // `replay` marks what was already showing, so the client lists it without announcing it as new.
@@ -328,6 +331,7 @@ final class DroppyBridge {
     private func drop(_ client: Client) {
         guard clients.removeValue(forKey: client.fd) != nil else { return }
         clientCountLock.withLock { clientCount = clients.count }
+        updateNowPlaying()
         client.readSource?.cancel()
         if clients.isEmpty, messagesOpen {
             messagesOpen = false
@@ -536,7 +540,12 @@ final class DroppyBridge {
 
     // MARK: - Media
 
+    private func updateNowPlaying() {
+        phoneNowPlaying.update(media.nowPlaying, enabled: !clients.isEmpty)
+    }
+
     private func mediaChanged(_ latest: [String: NowPlayingState]) {
+        defer { updateNowPlaying() }
         for (deviceId, state) in latest where nowPlaying[deviceId] != state {
             nowPlaying[deviceId] = state
             let artworkChanged = sentArtwork[deviceId] != state.artworkData

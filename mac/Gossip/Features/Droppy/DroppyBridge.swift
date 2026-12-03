@@ -14,7 +14,8 @@ import Security
 ///   this Mac is ringing, on connect and on every change.
 /// - `notification.posted` / `notification.removed` as they arrive, plus every active one on connect with `replay: true`.
 /// - `media`: a device's now-playing state, or `nowPlaying: null` when it stopped. Artwork only when it changed; this fork's
-///   phones add `volume`, `shuffle`, `repeat` and `queue` (`id`, `title`, `artist`, `current`).
+///   phones add `volume`, `shuffle`, `repeat` and `queue` (`id`, `title`, `artist`, `current`, optional `art`: a 48 px
+///   base64 JPEG).
 /// - `messages.threads`, `messages.history` (the open conversation) and `messages.status` while the client has Messages open.
 /// - `apps`: the phone's launchable apps (package, label, icon as base64 PNG) while the client has asked for them.
 /// - `clipboard`: a peer's clipboard just landed on this Mac (`deviceId`, `text` cut to 500 characters, or `image`, a
@@ -564,7 +565,10 @@ final class DroppyBridge {
         if let repeatMode = state.extras.repeatMode { playing["repeat"] = repeatMode }
         if let queue = state.extras.queue {
             playing["queue"] = queue.map { entry -> [String: Any] in
-                ["id": entry.id, "title": entry.title, "artist": entry.artist ?? "", "current": entry.current ?? false]
+                var row: [String: Any] = ["id": entry.id, "title": entry.title, "artist": entry.artist ?? "",
+                                          "current": entry.current ?? false]
+                if let art = entry.art { row["art"] = art }
+                return row
             }
         }
         return ["type": "media", "deviceId": deviceId, "nowPlaying": playing]

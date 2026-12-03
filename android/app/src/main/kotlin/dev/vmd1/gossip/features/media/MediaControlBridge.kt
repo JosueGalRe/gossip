@@ -3,6 +3,8 @@ package dev.vmd1.gossip.features.media
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaDescription
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -80,7 +82,8 @@ data class NowPlayingSnapshot(
     val repeat: String? = null,
     val queue: List<QueueEntry> = emptyList()
 ) {
-    data class QueueEntry(val id: String, val title: String, val artist: String, val current: Boolean)
+    /** [art]: a small cover, base64 JPEG at most [MediaControlBridge.THUMB_SIDE] px, when the player gives one. */
+    data class QueueEntry(val id: String, val title: String, val artist: String, val current: Boolean, val art: String? = null)
 
     fun toPayload(): JsonObject = buildJsonObject {
         put("title", title)
@@ -101,6 +104,7 @@ data class NowPlayingSnapshot(
                         put("title", entry.title)
                         put("artist", entry.artist)
                         if (entry.current) put("current", true)
+                        entry.art?.let { put("art", it) }
                     })
                 }
             })
@@ -140,6 +144,13 @@ class MediaControlBridge(
     private var compatController: MediaControllerCompat? = null
     /** The last artwork encoded, so a volume or position change does not compress the same bitmap again. */
     private var encodedArt: Pair<Bitmap, String>? = null
+    /** Queue covers already encoded, by media id or icon URI; "" for one that could not be loaded. Main thread only. */
+    private val thumbnails = object : LinkedHashMap<String, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > 120
+    }
+    private val thumbnailsLoading = mutableSetOf<String>()
+    /** Loads queue covers that come as a URI (a content provider or the player's CDN), one at a time. */
+    private var thumbnailLoader: java.util.concurrent.ExecutorService? = null
 
     private val controllerCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) = publishNowPlaying()
@@ -223,6 +234,9 @@ class MediaControlBridge(
         activeController = null
         compatController?.unregisterCallback(compatCallback)
         compatController = null
+        thumbnailLoader?.shutdownNow()
+        thumbnailLoader = null
+        thumbnailsLoading.clear()
     }
 
     private fun refreshActiveSessions(controllers: List<MediaController>? = null) {
@@ -351,17 +365,63 @@ class MediaControlBridge(
             } else null,
             shuffle = compat?.shuffleMode?.let(::shuffleFrom),
             repeat = compat?.repeatMode?.let(::repeatFrom),
-            queue = queueWindow(
-                controller.queue.orEmpty().map { item ->
+            queue = controller.queue.orEmpty().let { items ->
+                val descriptions = items.associate { it.queueId.toString() to it.description }
+                queueWindow(items.map { item ->
                     NowPlayingSnapshot.QueueEntry(
                         id = item.queueId.toString(),
                         title = item.description.title?.toString().orEmpty(),
                         artist = item.description.subtitle?.toString().orEmpty(),
                         current = item.queueId == state?.activeQueueItemId
                     )
-                }
-            )
+                }).map { entry -> entry.copy(art = descriptions[entry.id]?.let(::queueArt)) }
+            }
         )
+    }
+
+    /** A queue item's cover: its bitmap encoded now, or its URI loaded in the background and published when it arrives. */
+    private fun queueArt(description: MediaDescription): String? {
+        description.iconBitmap?.let { bitmap ->
+            val key = "id:${description.mediaId ?: description.title}"
+            return thumbnails[key]?.ifEmpty { null } ?: encodeThumbnail(bitmap).also { thumbnails[key] = it.orEmpty() }
+        }
+        val uri = description.iconUri ?: return null
+        val key = uri.toString()
+        thumbnails[key]?.let { return it.ifEmpty { null } }
+        if (thumbnailsLoading.add(key)) {
+            val loader = thumbnailLoader ?: java.util.concurrent.Executors.newSingleThreadExecutor().also { thumbnailLoader = it }
+            runCatching {
+                loader.execute {
+                    val encoded = runCatching { loadThumbnail(uri) }
+                        .onFailure { Log.w(TAG, "queue cover failed: ${it.message}") }.getOrNull()
+                    handler.post {
+                        thumbnailsLoading.remove(key)
+                        thumbnails[key] = encoded.orEmpty()
+                        if (encoded != null) publishNowPlaying()
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    /** Off the main thread: the bytes behind a cover URI, at most 4 MB, decoded at a fraction of their size. */
+    private fun loadThumbnail(uri: android.net.Uri): String? {
+        val bytes = when (uri.scheme) {
+            "http", "https" -> (java.net.URL(uri.toString()).openConnection() as java.net.HttpURLConnection).run {
+                connectTimeout = 5_000
+                readTimeout = 5_000
+                try { inputStream.use(::readBounded) } finally { disconnect() }
+            }
+            "content", "file", "android.resource" -> context.contentResolver.openInputStream(uri)?.use(::readBounded)
+            else -> null
+        } ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = (maxOf(bounds.outWidth, bounds.outHeight) / (THUMB_SIDE * 2)).coerceAtLeast(1)
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.let(::encodeThumbnail)
     }
 
     companion object {
@@ -396,8 +456,32 @@ class MediaControlBridge(
             else -> null
         }
 
-        /** Cover art as large as the slot allows: at most 720 px, and smaller and softer until its base64 fits in 180 000
-         *  characters, so the whole `media.nowplaying` value stays under the core's 256 KiB slot limit. */
+        /** Cover art as large as the slot allows: at most 720 px, and smaller and softer until its base64 fits in 140 000
+         *  characters, so with the queue's covers the whole `media.nowplaying` value stays under the core's 256 KiB slot limit. */
+        /** Queue covers: 48 px, so 26 of them stay near 70 KB beside the cover art. */
+        const val THUMB_SIDE = 48
+
+        fun encodeThumbnail(bitmap: Bitmap): String? {
+            val scale = minOf(1f, THUMB_SIDE.toFloat() / maxOf(bitmap.width, bitmap.height, 1))
+            val scaled = Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
+                (bitmap.height * scale).toInt().coerceAtLeast(1), true)
+            val stream = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 70, stream)
+            return Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP).takeIf { it.length <= 4_000 }
+        }
+
+        fun readBounded(input: java.io.InputStream, limit: Int = 4 shl 20): ByteArray? {
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                if (out.size() + read > limit) return null
+                out.write(buffer, 0, read)
+            }
+            return out.toByteArray()
+        }
+
         fun encodeArtwork(bitmap: Bitmap): String? {
             for ((side, quality) in listOf(720 to 85, 600 to 75, 480 to 70, 320 to 65)) {
                 val scale = minOf(1f, side.toFloat() / maxOf(bitmap.width, bitmap.height))
@@ -408,7 +492,7 @@ class MediaControlBridge(
                 val stream = ByteArrayOutputStream()
                 scaled.compress(Bitmap.CompressFormat.JPEG, quality, stream)
                 val encoded = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
-                if (encoded.length <= 180_000) return encoded
+                if (encoded.length <= 140_000) return encoded
             }
             return null
         }

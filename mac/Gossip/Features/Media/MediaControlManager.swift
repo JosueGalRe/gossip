@@ -21,6 +21,8 @@ struct MediaExtras: Codable, Equatable {
         let title: String
         let artist: String?
         let current: Bool?
+        /// A small cover, base64 JPEG (48 px), when the phone's player gives one.
+        let art: String?
     }
 
     var volume: Int?

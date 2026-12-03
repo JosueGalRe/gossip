@@ -70,12 +70,13 @@ final class MediaControlManagerTests: XCTestCase {
     }
 
     func testExtrasReadTheForksFieldsAndIgnoreTheirAbsence() {
-        let extras = MediaExtras.parse(#"{"title":"T","volume":40,"shuffle":true,"repeat":"one","queue":[{"id":"7","title":"S","current":true}]}"#)
+        let extras = MediaExtras.parse(#"{"title":"T","volume":40,"shuffle":true,"repeat":"one","queue":[{"id":"7","title":"S","current":true,"art":"AAAA"}]}"#)
         XCTAssertEqual(extras.volume, 40)
         XCTAssertEqual(extras.shuffle, true)
         XCTAssertEqual(extras.repeatMode, "one")
         XCTAssertEqual(extras.queue?.first?.id, "7")
         XCTAssertEqual(extras.queue?.first?.current, true)
+        XCTAssertEqual(extras.queue?.first?.art, "AAAA")
         XCTAssertEqual(MediaExtras.parse(#"{"title":"T"}"#), MediaExtras())
         XCTAssertEqual(MediaExtras.parse("not json"), MediaExtras())
     }

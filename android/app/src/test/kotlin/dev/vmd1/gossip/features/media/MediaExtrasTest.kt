@@ -39,10 +39,17 @@ class MediaExtrasTest {
         assertNull(bare["volume"])
         assertNull(bare["queue"])
         val full = NowPlayingSnapshot("T", "A", null, true, 0, 0, "pkg", volume = 40, shuffle = true, repeat = "all",
-            queue = listOf(entry(1, current = true))).toPayload()
+            queue = listOf(entry(1, current = true), entry(2).copy(art = "AAAA"))).toPayload()
         assertEquals("40", full["volume"].toString())
         assertEquals("\"all\"", full["repeat"].toString())
-        assertEquals("""[{"id":"1","title":"Song 1","artist":"Artist","current":true}]""", full["queue"].toString())
+        assertEquals("""[{"id":"1","title":"Song 1","artist":"Artist","current":true},{"id":"2","title":"Song 2","artist":"Artist","art":"AAAA"}]""",
+            full["queue"].toString())
+    }
+
+    @Test
+    fun `reading a cover stops past its limit`() {
+        assertEquals(3, MediaControlBridge.readBounded(java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3)))?.size)
+        assertNull(MediaControlBridge.readBounded(java.io.ByteArrayInputStream(ByteArray(10)), limit = 5))
     }
 
     @Test

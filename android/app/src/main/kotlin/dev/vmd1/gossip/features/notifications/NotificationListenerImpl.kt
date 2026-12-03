@@ -27,6 +27,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
 
@@ -108,6 +111,7 @@ class NotificationListenerImpl : NotificationListenerService() {
     private val replyEnvelopeHandler = EnvelopeHandler { envelope -> handleReply(envelope.payload) }
     private val dismissEnvelopeHandler = EnvelopeHandler { envelope -> handleDismiss(envelope.payload) }
     private val actionEnvelopeHandler = EnvelopeHandler { envelope -> handleAction(envelope.payload) }
+    private val snoozeEnvelopeHandler = EnvelopeHandler { envelope -> handleSnooze(envelope.payload) }
 
     /** Ongoing notifications update far more often than anyone reads them; see [LiveThrottle]. */
     private val liveThrottle = LiveThrottle()
@@ -130,10 +134,12 @@ class NotificationListenerImpl : NotificationListenerService() {
             old.unregister(replyEnvelopeHandler)
             old.unregister(dismissEnvelopeHandler)
             old.unregister(actionEnvelopeHandler)
+            old.unregister(snoozeEnvelopeHandler)
         }
         router.register(MessageType.NOTIFICATION_REPLY, replyEnvelopeHandler)
         router.register(MessageType.NOTIFICATION_DISMISS, dismissEnvelopeHandler)
         router.register(MessageType.NOTIFICATION_ACTION, actionEnvelopeHandler)
+        router.register(MessageType.NOTIFICATION_SNOOZE, snoozeEnvelopeHandler)
         registeredRouter = router
     }
 
@@ -147,6 +153,7 @@ class NotificationListenerImpl : NotificationListenerService() {
             router.unregister(replyEnvelopeHandler)
             router.unregister(dismissEnvelopeHandler)
             router.unregister(actionEnvelopeHandler)
+            router.unregister(snoozeEnvelopeHandler)
         }
         registeredRouter = null
         if (active === this) active = null
@@ -269,6 +276,17 @@ class NotificationListenerImpl : NotificationListenerService() {
             return
         }
         cancelNotification(dismiss.id)
+    }
+
+    // MARK: - notification.snooze (mac -> android)
+
+    /** Hides the notification on the phone for `durationMs` (one minute to a day), after which Android posts it again and it
+     *  is mirrored again. Naturally idempotent: a repeat finds the key already gone and does nothing. */
+    private fun handleSnooze(payload: JsonObject) {
+        val id = (payload["id"] as? JsonPrimitive)?.contentOrNull ?: return
+        val durationMs = (payload["durationMs"] as? JsonPrimitive)?.longOrNull ?: return
+        runCatching { snoozeNotification(id, durationMs.coerceIn(60_000L, 86_400_000L)) }
+            .onFailure { Log.w(TAG, "snoozeNotification failed", it) }
     }
 
     // MARK: - notification.action (any device -> android)

@@ -68,6 +68,7 @@ class SyncForegroundService : Service() {
     private lateinit var ringManager: dev.vmd1.gossip.features.find.RingManager
     private lateinit var displayInfoSync: dev.vmd1.gossip.features.universalcontrol.DisplayInfoSync
     private lateinit var batterySyncManager: dev.vmd1.gossip.features.battery.BatterySyncManager
+    private var networkStateManager: dev.vmd1.gossip.features.network.NetworkStateManager? = null
     private val tailnet by lazy { dev.vmd1.gossip.features.tailnet.TailnetAddresses(applicationContext) }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -313,7 +314,8 @@ class SyncForegroundService : Service() {
             identityKeyStore = identity,
             localDeviceType = deviceType,
             scope = serviceScope,
-            isEnabled = { featureSettings.isEnabled(dev.vmd1.gossip.features.settings.Feature.LOCK_ON_LEAVE) }
+            isEnabled = { featureSettings.isEnabled(dev.vmd1.gossip.features.settings.Feature.LOCK_ON_LEAVE) },
+            messageRouter = messageRouter
         )
         lockOnLeaveManager.start()
 
@@ -347,6 +349,13 @@ class SyncForegroundService : Service() {
         )
         batterySyncManager.start()
         publishStatus()
+
+        // This fork: how the phone is online (Wi-Fi or cellular, and its bars), for the Droppy droplet.
+        if (deviceType == DeviceType.ANDROID_PHONE) {
+            networkStateManager = dev.vmd1.gossip.features.network.NetworkStateManager(applicationContext) { slot, value ->
+                transportManager.setState(slot, value)
+            }.also { it.start() }
+        }
 
         // Display size, so the Mac's Universal Control layout draws this device at its real shape before any session
         // exists. A state slot: the core keeps it correct, and it is republished when the display rotates.
@@ -747,6 +756,7 @@ class SyncForegroundService : Service() {
         lockOnLeaveManager.stop()
         ringManager.shutdown()
         batterySyncManager.stop()
+        networkStateManager?.stop()
         transportManager.shutdown()
         if (TransportManagerHolder.instance === transportManager) {
             TransportManagerHolder.instance = null

@@ -68,4 +68,15 @@ final class MediaControlManagerTests: XCTestCase {
             XCTFail("expected seekMs to be a number")
         }
     }
+
+    func testExtrasReadTheForksFieldsAndIgnoreTheirAbsence() {
+        let extras = MediaExtras.parse(#"{"title":"T","volume":40,"shuffle":true,"repeat":"one","queue":[{"id":"7","title":"S","current":true}]}"#)
+        XCTAssertEqual(extras.volume, 40)
+        XCTAssertEqual(extras.shuffle, true)
+        XCTAssertEqual(extras.repeatMode, "one")
+        XCTAssertEqual(extras.queue?.first?.id, "7")
+        XCTAssertEqual(extras.queue?.first?.current, true)
+        XCTAssertEqual(MediaExtras.parse(#"{"title":"T"}"#), MediaExtras())
+        XCTAssertEqual(MediaExtras.parse("not json"), MediaExtras())
+    }
 }

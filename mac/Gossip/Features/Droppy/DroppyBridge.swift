@@ -9,23 +9,29 @@ import Security
 /// notification content and messages and lets the client act on the phone.
 ///
 /// Server → client:
-/// - `state`: devices (online, through the relay or not, battery, Do Not Disturb, hotspot) and the peers this Mac is
-///   ringing, on connect and on every change.
+/// - `state`: devices (online, through the relay or not, battery, Do Not Disturb, hotspot; for a phone whether it is near
+///   over Bluetooth, whether it locks this Mac when it leaves, and `network`: `transport` and signal `level`) and the peers
+///   this Mac is ringing, on connect and on every change.
 /// - `notification.posted` / `notification.removed` as they arrive, plus every active one on connect with `replay: true`.
-/// - `media`: a device's now-playing state, or `nowPlaying: null` when it stopped. Artwork only when it changed.
+/// - `media`: a device's now-playing state, or `nowPlaying: null` when it stopped. Artwork only when it changed; this fork's
+///   phones add `volume`, `shuffle`, `repeat` and `queue` (`id`, `title`, `artist`, `current`).
 /// - `messages.threads`, `messages.history` (the open conversation) and `messages.status` while the client has Messages open.
 /// - `apps`: the phone's launchable apps (package, label, icon as base64 PNG) while the client has asked for them.
 /// - `clipboard`: a peer's clipboard just landed on this Mac (`deviceId`, `text` cut to 500 characters, or `image`, a
 ///   small PNG thumbnail).
 /// - `clipboard.history`: what peers copied, from `ClipboardHistoryStore` (`enabled`, `entries`: `id`, `text` cut to 500
 ///   characters, `date`, `pinned`; pinned first, then newest), on connect and on every change.
+/// - `messages.contacts` (`requestId`, `contacts`: `name`, `number`, `phoneId`) answering a `messages.contacts` query.
 /// - `hotspot.result` (`deviceId`, `ok`) after a `hotspot` request; `error` (`message`) when a mirror or app window fails.
 ///
 /// Client → server: `reply` / `dismiss` (`deviceId`, `id`), `action` (`deviceId`, `id`, `index`), `ring` (`deviceId`),
-/// `open` (`target`: pair, mirror, messages), `media` (`action`, optional `seekMs`), `volume` (`direction`),
+/// `open` (`target`: pair, mirror, messages), `media` (`action`, optional `seekMs`), `volume` (`direction`, or `level` 0-100),
+/// `media.mode` (`shuffle`, `repeat`), `media.queue` (`queueId`), `snooze` (`deviceId`, `id`, `minutes` 1-1440),
 /// `messages.open` / `messages.close`, `messages.thread` (`threadId`), `messages.send` (`phoneId`, `address`, `body`),
 /// `apps` (`deviceId`), `apps.close`, `app.open` (`deviceId`, `package`), `dnd` (`deviceId`, `enabled`), `hotspot`
-/// (`deviceId`, `enabled`) and `clipboard.copy` (`id` of a history entry, copied whole).
+/// (`deviceId`, `enabled`), `clipboard.copy` (`id` of a history entry, copied whole), `messages.contacts` (`requestId`,
+/// `query`: the contacts matching a name or number) and `lockOnLeave` (`deviceId`, `enabled`: asks the phone to arm or
+/// disarm Lock on Leave for this Mac).
 ///
 /// All bookkeeping is on the main queue; each client gets a serial queue for its blocking writes.
 final class DroppyBridge {
@@ -62,6 +68,7 @@ final class DroppyBridge {
     private let screenMirror: ScreenMirrorController
     private let hotspot: InstantHotspot
     private let clipboard: ClipboardSyncManager
+    private let proximity: BLEProximityMonitor
     private let trusted: TrustedDevicesStore
 
     private var listenFD: Int32 = -1
@@ -79,6 +86,8 @@ final class DroppyBridge {
     private var appsDeviceId: String?
     /// Each peer's Do Not Disturb, from its `dnd.state` slot.
     private var dnd: [String: Bool] = [:]
+    /// How each phone is online (`transport`, signal `level`), from this fork's `network.state` slot.
+    private var network: [String: [String: Any]] = [:]
 
     /// Read from the transport's queue by `NotificationMirrorManager`, so it is kept apart from `clients`.
     private let clientCountLock = NSLock()
@@ -87,7 +96,8 @@ final class DroppyBridge {
 
     init(transport: TransportManager, battery: BatterySyncManager, notifications: NotificationMirrorManager,
          ring: RingManager, media: MediaControlManager, messages: MessagesManager, screenMirror: ScreenMirrorController,
-         hotspot: InstantHotspot, clipboard: ClipboardSyncManager, trusted: TrustedDevicesStore = .shared) {
+         hotspot: InstantHotspot, clipboard: ClipboardSyncManager, proximity: BLEProximityMonitor,
+         trusted: TrustedDevicesStore = .shared) {
         self.transport = transport
         self.battery = battery
         self.notifications = notifications
@@ -97,6 +107,7 @@ final class DroppyBridge {
         self.screenMirror = screenMirror
         self.hotspot = hotspot
         self.clipboard = clipboard
+        self.proximity = proximity
         self.trusted = trusted
     }
 
@@ -120,6 +131,16 @@ final class DroppyBridge {
                 let value = change.valueJSON.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
                 dnd[change.deviceId] = value?["enabled"] as? Bool
                 broadcastState()
+            } else if change.slot == "network.state" {
+                let value = change.valueJSON.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+                if let transport = value?["transport"] as? String, ["wifi", "cellular", "ethernet", "none"].contains(transport) {
+                    var entry: [String: Any] = ["transport": transport]
+                    if let level = value?["level"] as? Int, (0...4).contains(level) { entry["level"] = level }
+                    network[change.deviceId] = entry
+                } else {
+                    network[change.deviceId] = nil
+                }
+                broadcastState()
             }
         }
         clipboard.onRemoteCopy = { [weak self] deviceId, text, png in
@@ -142,6 +163,12 @@ final class DroppyBridge {
         .receive(on: DispatchQueue.main)
         .sink { [weak self] in self?.broadcastState() }
         .store(in: &cancellables)
+
+        proximity.$nearbyDeviceIds
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.broadcastState() }
+            .store(in: &cancellables)
 
         media.$nowPlayingByDevice
             .receive(on: DispatchQueue.main)
@@ -365,8 +392,25 @@ final class DroppyBridge {
             let seekMs = (object["seekMs"] as? Int).map { max(0, $0) }
             media.sendCommand(action, seekMs: seekMs)
         case "volume":
+            if let level = object["level"] as? Int {
+                media.sendVolume(min(100, max(0, level)))
+                return
+            }
             guard let direction = string("direction", 4), direction == "up" || direction == "down" else { return }
             media.sendVolume(up: direction == "up")
+        case "media.mode":
+            let repeatMode = string("repeat", 3).flatMap { ["off", "all", "one"].contains($0) ? $0 : nil }
+            media.sendMode(shuffle: object["shuffle"] as? Bool, repeatMode: repeatMode)
+        case "media.queue":
+            guard let queueId = string("queueId", 32) else { return }
+            media.sendQueuePlay(queueId)
+        case "snooze":
+            // Hidden on the phone for a while; Android posts it again afterwards, and it is mirrored again.
+            guard let deviceId = string("deviceId", 200), isTrusted(deviceId), let id = string("id", 1000),
+                  let minutes = object["minutes"] as? Int, (1...1440).contains(minutes) else { return }
+            try? transport?.send(envelope: Envelope(type: "notification.snooze", senderId: IdentityKeyStore.shared.deviceId,
+                                                    recipientId: deviceId,
+                                                    payload: .object(["id": .string(id), "durationMs": .number(Double(minutes * 60_000))])))
         case "messages.open":
             messagesOpen = true
             messages.open()
@@ -377,6 +421,16 @@ final class DroppyBridge {
         case "messages.thread":
             guard let threadId = string("threadId", 400), messages.threads.contains(where: { $0.id == threadId }) else { return }
             messages.openThread(threadId)
+        case "messages.contacts":
+            // Names for the droplet's recipient field and its AI tool, from the contacts Gossip keeps; a pure query.
+            guard let requestId = string("requestId", 64), let query = string("query", 100) else { return }
+            let contacts = messages.suggestions(for: query).map { ["name": $0.contact.name, "number": $0.number, "phoneId": $0.phoneId] }
+            broadcast(["type": "messages.contacts", "requestId": requestId, "contacts": contacts])
+        case "lockOnLeave":
+            // The phone arms Lock on Leave for the computers it lists, so the switch is a request to the phone.
+            guard let deviceId = string("deviceId", 200), isTrusted(deviceId), let enabled = object["enabled"] as? Bool else { return }
+            try? transport?.send(envelope: Envelope(type: "lock_on_leave.set", senderId: IdentityKeyStore.shared.deviceId,
+                                                    recipientId: deviceId, payload: .object(["enabled": .bool(enabled)])))
         case "messages.send":
             guard let phoneId = string("phoneId", 200), isTrusted(phoneId), let address = string("address", 64),
                   let body = string("body", 2000) else { return }
@@ -505,6 +559,14 @@ final class DroppyBridge {
             "packageName": state.packageName,
         ]
         if includeArtwork, let artwork = state.artworkData { playing["artworkBase64"] = artwork.base64EncodedString() }
+        if let volume = state.extras.volume { playing["volume"] = volume }
+        if let shuffle = state.extras.shuffle { playing["shuffle"] = shuffle }
+        if let repeatMode = state.extras.repeatMode { playing["repeat"] = repeatMode }
+        if let queue = state.extras.queue {
+            playing["queue"] = queue.map { entry -> [String: Any] in
+                ["id": entry.id, "title": entry.title, "artist": entry.artist ?? "", "current": entry.current ?? false]
+            }
+        }
         return ["type": "media", "deviceId": deviceId, "nowPlaying": playing]
     }
 
@@ -644,6 +706,12 @@ final class DroppyBridge {
                 entry["battery"] = ["level": state.level, "charging": state.isCharging]
             }
             if let enabled = dnd[device.deviceId] { entry["dnd"] = enabled }
+            if device.deviceType == .androidPhone {
+                entry["near"] = proximity.nearbyDeviceIds.contains(device.deviceId)
+                // Absent while Lock on Leave is off on this Mac: the switch could do nothing then.
+                if FeatureSettings.shared.isEnabled(.lockOnLeave) { entry["lockOnLeave"] = device.lockOnLeaveEnabled }
+            }
+            if let state = network[device.deviceId] { entry["network"] = state }
             if let state = hotspots[device.deviceId] {
                 var value: [String: Any] = ["enabled": state.enabled]
                 if let ssid = state.ssid { value["ssid"] = ssid }

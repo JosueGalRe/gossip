@@ -8,6 +8,34 @@ enum MediaMessageType {
     static let nowPlayingSlot = "media.nowplaying"
     static let command = "media.command"
     static let volume = "media.volume"
+    /// This fork: shuffle and repeat, and a jump to a queue item (`MediaControlBridge.kt` on the phone).
+    static let mode = "media.mode"
+    static let queuePlay = "media.queue_play"
+}
+
+/// This fork's additions to the `media.nowplaying` slot, which the core's parser does not read: the music volume (0-100),
+/// shuffle, repeat (`off`/`all`/`one`) and the Playing Next queue, each absent when the phone does not report it.
+struct MediaExtras: Codable, Equatable {
+    struct QueueEntry: Codable, Equatable {
+        let id: String
+        let title: String
+        let artist: String?
+        let current: Bool?
+    }
+
+    var volume: Int?
+    var shuffle: Bool?
+    var repeatMode: String?
+    var queue: [QueueEntry]?
+
+    private enum CodingKeys: String, CodingKey {
+        case volume, shuffle, queue
+        case repeatMode = "repeat"
+    }
+
+    static func parse(_ valueJSON: String) -> MediaExtras {
+        (try? JSONDecoder().decode(MediaExtras.self, from: Data(valueJSON.utf8))) ?? MediaExtras()
+    }
 }
 
 /// Playback commands understood by the phone's `media.command` handler.
@@ -28,6 +56,7 @@ struct NowPlayingState: Equatable {
     var positionMs: Int
     var durationMs: Int
     var packageName: String
+    var extras = MediaExtras()
 
     init(title: String, artist: String, artworkData: Data?, isPlaying: Bool, positionMs: Int, durationMs: Int, packageName: String) {
         self.title = title; self.artist = artist; self.artworkData = artworkData; self.isPlaying = isPlaying
@@ -87,7 +116,9 @@ final class MediaControlManager: ObservableObject {
         // (`desktop/core/src/features/media.rs`), shared with every platform.
         if let valueJSON, (try? logic.onNowPlaying(sender: deviceId, payloadJson: valueJSON)) != nil,
            let state = logic.stateOf(device: deviceId) {
-            nowPlayingByDevice[deviceId] = NowPlayingState(state)
+            var parsed = NowPlayingState(state)
+            parsed.extras = MediaExtras.parse(valueJSON)
+            nowPlayingByDevice[deviceId] = parsed
             mostRecentDeviceId = deviceId
         } else {
             // Cleared: the phone has no media session any more.
@@ -181,6 +212,24 @@ final class MediaControlManager: ObservableObject {
             payload: Self.volumePayload(level: level)
         )
         try? transportManager.send(envelope: envelope)
+    }
+
+    /// Shuffle and/or repeat on the selected phone's session. Settings, so repeating one is harmless.
+    func sendMode(shuffle: Bool?, repeatMode: String?) {
+        guard let transportManager, let deviceId = effectiveSelectedDeviceId else { return }
+        var payload: [String: JSONValue] = [:]
+        if let shuffle { payload["shuffle"] = .bool(shuffle) }
+        if let repeatMode { payload["repeat"] = .string(repeatMode) }
+        guard !payload.isEmpty else { return }
+        try? transportManager.send(envelope: Envelope(type: MediaMessageType.mode, senderId: identity.deviceId,
+                                                      recipientId: deviceId, payload: .object(payload)))
+    }
+
+    /// Jumps the selected phone's session to one of its queue items.
+    func sendQueuePlay(_ queueId: String) {
+        guard let transportManager, let deviceId = effectiveSelectedDeviceId else { return }
+        try? transportManager.send(envelope: Envelope(type: MediaMessageType.queuePlay, senderId: identity.deviceId,
+                                                      recipientId: deviceId, payload: .object(["queueId": .string(queueId)])))
     }
 
     static func volumePayload(level: Int) -> JSONValue {

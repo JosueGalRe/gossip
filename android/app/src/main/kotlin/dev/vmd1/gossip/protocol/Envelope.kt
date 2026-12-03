@@ -89,6 +89,8 @@ object MessageType {
     const val NOTIFICATION_REMOVED = "notification.removed"
     const val NOTIFICATION_REPLY = "notification.reply"
     const val NOTIFICATION_DISMISS = "notification.dismiss"
+    /** Mac -> phone (this fork): hide a notification for `durationMs`, `snoozeNotification`. */
+    const val NOTIFICATION_SNOOZE = "notification.snooze"
     const val NOTIFICATION_ACTION = "notification.action"
     const val DND_SET = "dnd.set"
     const val CLIPBOARD_UPDATE = "clipboard.update"

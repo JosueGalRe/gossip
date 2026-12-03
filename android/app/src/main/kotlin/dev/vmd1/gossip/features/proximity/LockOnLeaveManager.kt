@@ -12,7 +12,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import dev.vmd1.gossip.protocol.Envelope
+import dev.vmd1.gossip.transport.EnvelopeHandler
+import dev.vmd1.gossip.transport.MessageRouter
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import uniffi.gossip_ffi.LockOnLeave as CoreLockOnLeave
 import uniffi.gossip_ffi.lockOnLeaveConfigPayload
 import uniffi.gossip_ffi.lockOnLeaveCooldownMs
@@ -44,10 +49,13 @@ class LockOnLeaveManager(
     private val localDeviceType: DeviceType,
     private val scope: CoroutineScope,
     /** Local BLE trigger (not a message), so the transport-level feature gate can't cover it. */
-    private val isEnabled: () -> Boolean = { true }
+    private val isEnabled: () -> Boolean = { true },
+    /** Phone only: where `lock_on_leave.set` arrives from a computer asking to be armed or disarmed (this fork). */
+    private val messageRouter: MessageRouter? = null
 ) {
     private val logic = CoreLockOnLeave(bleProximityMonitor.nearbyDeviceIds.value.toList())
     private var stateJob: kotlinx.coroutines.Job? = null
+    private val setHandler = EnvelopeHandler { envelope -> handleSet(envelope) }
 
     fun start() {
         // A phone arms lock-on-leave for the computers it lists in its slot (cleared, or the phone was revoked: nothing armed).
@@ -62,12 +70,27 @@ class LockOnLeaveManager(
         bleProximityMonitor.nearbyDeviceIds
             .onEach { handleNearbyDeviceIdsChanged(it) }
             .launchIn(scope)
-        if (localDeviceType == DeviceType.ANDROID_PHONE) publishArmed()
+        if (localDeviceType == DeviceType.ANDROID_PHONE) {
+            messageRouter?.register(SET_TYPE, setHandler)
+            publishArmed()
+        }
     }
 
     fun stop() {
         stateJob?.cancel()
         stateJob = null
+        messageRouter?.unregister(setHandler)
+    }
+
+    /** A computer asks this phone to arm (or disarm) Lock on Leave for itself: the same switch as its row in Paired devices,
+     *  so only the sender's own entry changes. Setting a value, so a repeat is harmless. */
+    private fun handleSet(envelope: Envelope) {
+        if (envelope.type != SET_TYPE) return
+        val enabled = (envelope.payload["enabled"] as? JsonPrimitive)?.booleanOrNull ?: return
+        val sender = trustedDevicesStore.allDevices().firstOrNull { it.deviceId == envelope.senderId } ?: return
+        if (sender.deviceType == DeviceType.ANDROID_PHONE) return
+        trustedDevicesStore.setLockOnLeaveEnabled(sender.deviceId, enabled)
+        publishArmed()
     }
 
     /** Phone only: publishes which computers this phone arms lock-on-leave for. Call after a toggle changes
@@ -101,6 +124,7 @@ class LockOnLeaveManager(
 
     companion object {
         private const val TAG = "LockOnLeaveManager"
+        const val SET_TYPE = "lock_on_leave.set"
         val COOLDOWN_MS: Long get() = lockOnLeaveCooldownMs()
 
         fun adminComponentName(context: Context): ComponentName =

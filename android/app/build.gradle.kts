@@ -165,6 +165,8 @@ val stripBcprovSignature by tasks.registering(Jar::class) {
 dependencies {
     // Core / Kotlin
     implementation("androidx.core:core-ktx:1.13.1")
+    // MediaControllerCompat: shuffle and repeat of the phone's media session, which the framework controller doesn't expose.
+    implementation("androidx.media:media:1.7.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("androidx.lifecycle:lifecycle-service:2.8.6")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.6")

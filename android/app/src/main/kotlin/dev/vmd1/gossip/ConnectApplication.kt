@@ -2,6 +2,7 @@ package dev.vmd1.gossip
 
 import android.app.Application
 import dev.vmd1.gossip.crypto.IdentityKeyStore
+import org.lsposed.hiddenapibypass.HiddenApiBypass
 
 /** Application entry point: makes sure this device's stable identity (UUID + Ed25519 /
  *  X25519 keypairs) exists before anything else runs. */
@@ -9,5 +10,9 @@ class ConnectApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         IdentityKeyStore.ensureInitialized(this)
+        // The hidden APIs Gossip reaches through Shizuku: Instant Hotspot's (IWifiManager.getSoftApConfiguration,
+        // ITetheringConnector; Android 17 blocks them outright, so the hotspot came on without its SSID and password) and
+        // the background clipboard read (IClipboard). One call for all: Android warns that a second one may be ignored.
+        runCatching { HiddenApiBypass.addHiddenApiExemptions("Landroid/net/", "Landroid/content/IClipboard") }
     }
 }

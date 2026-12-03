@@ -2,7 +2,6 @@ package dev.vmd1.gossip.features.clipboard
 
 import dev.vmd1.gossip.util.Log
 import dev.vmd1.gossip.features.hotspot.ShizukuManager
-import org.lsposed.hiddenapibypass.HiddenApiBypass
 import rikka.shizuku.ShizukuBinderWrapper
 import rikka.shizuku.SystemServiceHelper
 
@@ -17,7 +16,7 @@ import rikka.shizuku.SystemServiceHelper
  * (`features/hotspot/TetherHelper.kt`), this doesn't need the heavier Refine/module-split
  * machinery — `IClipboard` is reflected into fresh on every read rather than statically
  * linked, so it only needs Android's non-SDK-interface reflection restriction lifted (via
- * [HiddenApiBypass]), not a compile-time stub.
+ * `HiddenApiBypass`, once for the whole app in `ConnectApplication`), not a compile-time stub.
  *
  * **Image reads are not implemented here** — only text. `IClipboard.getPrimaryClip`
  * returns a real `ClipData`, whose image items are `content://` Uris backed by the
@@ -34,11 +33,6 @@ import rikka.shizuku.SystemServiceHelper
 object ShizukuClipboardReader {
     private const val TAG = "ShizukuClipboardReader"
     private const val CALLING_PACKAGE = "com.android.shell"
-
-    init {
-        runCatching { HiddenApiBypass.addHiddenApiExemptions("Landroid/content/IClipboard") }
-            .onFailure { Log.w(TAG, "Hidden API exemption failed: ${it.message}") }
-    }
 
     /** `true` once Shizuku is connected and granted — the only state [readText] can
      *  actually succeed from. Mirrors [ShizukuManager.State.CONNECTED]. */

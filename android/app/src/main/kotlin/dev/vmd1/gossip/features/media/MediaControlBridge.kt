@@ -313,7 +313,16 @@ class MediaControlBridge(
      *  connects later and repairs it periodically (see `docs/plans/state-sync.md`), so nothing here resends it. No session
      *  (it ended, or never existed) clears the slot, so the Macs stop showing the last track. Setting what the slot
      *  already holds does nothing, so this is safe to call on any event. */
+    /** A track change fires a dozen callbacks (metadata, art, queue, state, modes) within a few milliseconds; they coalesce
+     *  into one publish of the whole slot, cover art included, instead of a dozen. */
+    private val publishRunnable = Runnable { publishNow() }
+
     private fun publishNowPlaying() {
+        handler.removeCallbacks(publishRunnable)
+        handler.postDelayed(publishRunnable, 150)
+    }
+
+    private fun publishNow() {
         val snapshot = activeController?.let { snapshotFrom(it) }
         Log.i(TAG, "publishing now-playing: ${snapshot?.let { "${it.packageName} playing=${it.isPlaying} art=${it.artBase64?.length ?: 0}B" } ?: "none"}")
         transportManager.setState(MediaMessageType.NOWPLAYING_SLOT, snapshot?.toPayload())

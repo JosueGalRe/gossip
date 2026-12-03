@@ -117,6 +117,16 @@ class SelectMostRelevantTest {
     }
 
     @Test
+    fun `prefers the session with a queue over a mirror of the same song, playing or not`() {
+        val candidates = listOf("lyrics-mirror", "player")
+        assertEquals("player", MediaControlBridge.selectMostRelevant(candidates, hasQueue = { it == "player" }) { false })
+        assertEquals("player", MediaControlBridge.selectMostRelevant(candidates, hasQueue = { it == "player" }) { true })
+        // Playing beats having a queue.
+        assertEquals("lyrics-mirror",
+            MediaControlBridge.selectMostRelevant(candidates, hasQueue = { it == "player" }) { it == "lyrics-mirror" })
+    }
+
+    @Test
     fun `returns null for an empty list`() {
         val chosen = MediaControlBridge.selectMostRelevant(emptyList<String>()) { true }
         assertNull(chosen)

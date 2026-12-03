@@ -233,7 +233,9 @@ class MediaControlBridge(
             emptyList()
         }
 
-        val chosen = selectMostRelevant(sessions) { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+        val chosen = selectMostRelevant(sessions, hasQueue = { !it.queue.isNullOrEmpty() }) {
+            it.playbackState?.state == PlaybackState.STATE_PLAYING
+        }
         if (chosen?.sessionToken != activeController?.sessionToken) {
             activeController?.unregisterCallback(controllerCallback)
             compatController?.unregisterCallback(compatCallback)
@@ -355,12 +357,16 @@ class MediaControlBridge(
 
     companion object {
         /**
-         * Picks the "most relevant" candidate: the first one matching [isPlaying], falling
-         * back to the first available. Generic and framework-independent so it's unit
-         * testable without a real [MediaController].
+         * Picks the "most relevant" candidate: among the playing ones (or all, when none plays), the first with a queue,
+         * else the first. The queue tells a real player from an app that mirrors its song in a session of its own (a lyrics
+         * overlay such as AutoLyrics sits above Apple Music with the same song and no queue). Generic and
+         * framework-independent so it's unit testable without a real [MediaController].
          */
-        fun <T> selectMostRelevant(candidates: List<T>, isPlaying: (T) -> Boolean): T? =
-            candidates.firstOrNull(isPlaying) ?: candidates.firstOrNull()
+        // shortcut: a mirroring app still wins over a player that publishes no queue either; rank by richer metadata if that shows up.
+        fun <T> selectMostRelevant(candidates: List<T>, hasQueue: (T) -> Boolean = { false }, isPlaying: (T) -> Boolean): T? {
+            val pool = candidates.filter(isPlaying).ifEmpty { candidates }
+            return pool.firstOrNull(hasQueue) ?: pool.firstOrNull()
+        }
 
         /** The current item and what follows it, at most [MediaMessageType.QUEUE_LIMIT]; the start when none is current. */
         fun queueWindow(queue: List<NowPlayingSnapshot.QueueEntry>): List<NowPlayingSnapshot.QueueEntry> {

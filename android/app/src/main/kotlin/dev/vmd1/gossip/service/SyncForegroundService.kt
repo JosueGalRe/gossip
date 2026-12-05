@@ -60,6 +60,7 @@ class SyncForegroundService : Service() {
     private lateinit var beaconKeyManager: dev.vmd1.gossip.features.proximity.BeaconKeyManager
     private lateinit var bleProximityMonitor: BLEProximityMonitor
     private lateinit var lockOnLeaveManager: LockOnLeaveManager
+    private lateinit var handoffManager: dev.vmd1.gossip.features.handoff.HandoffManager
     private var shizukuManager: dev.vmd1.gossip.features.hotspot.ShizukuManager? = null
     private var messagesBridge: dev.vmd1.gossip.features.messages.MessagesBridge? = null
     private var smsObserver: android.database.ContentObserver? = null
@@ -329,6 +330,13 @@ class SyncForegroundService : Service() {
             send = { envelope -> serviceScope.launch { runCatching { transportManager.send(envelope) } } }
         )
         ringManager.start()
+        // A computer opens a link or places a call here (this fork).
+        handoffManager = dev.vmd1.gossip.features.handoff.HandoffManager(
+            context = applicationContext,
+            messageRouter = messageRouter,
+            scope = serviceScope,
+            shizukuReady = { shizukuManager?.state?.value == dev.vmd1.gossip.features.hotspot.ShizukuManager.State.CONNECTED }
+        ).also { it.start() }
         registerReceiver(
             object : android.content.BroadcastReceiver() {
                 override fun onReceive(ctx: android.content.Context, intent: Intent) { ringManager.stopRinging() }
@@ -754,6 +762,7 @@ class SyncForegroundService : Service() {
         bleProximityMonitor.stop()
         hotspotStateManager.stop()
         lockOnLeaveManager.stop()
+        handoffManager.stop()
         ringManager.shutdown()
         batterySyncManager.stop()
         networkStateManager?.stop()

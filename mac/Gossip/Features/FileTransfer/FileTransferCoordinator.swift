@@ -13,6 +13,11 @@ final class FileTransferCoordinator: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     private var alerts: [String: NSAlert] = [:]
     private var knownConnected: Set<String> = []
+    /// This fork: the Droppy bridge answers an offer in the notch while a droplet is connected, returning true; otherwise the
+    /// alert asks. Main queue.
+    var offerHandler: ((IncomingFileOffer) -> Bool)?
+    /// This fork: every transfer change, for the Droppy bridge. Main queue.
+    let changes = PassthroughSubject<FileTransferInfo, Never>()
 
     init(transport: TransportManager, trustedDevices: TrustedDevicesStore = .shared, identity: IdentityKeyStore = .shared) {
         self.transport = transport
@@ -67,7 +72,17 @@ final class FileTransferCoordinator: ObservableObject {
 
     // MARK: receiving
 
+    /// This fork: an answer from the Droppy bridge.
+    func respond(_ transferId: String, accept: Bool) {
+        manager.respond(transferId, accept: accept)
+    }
+
+    func cancel(_ transferId: String) {
+        manager.cancel(transferId)
+    }
+
     private func prompt(_ offer: IncomingFileOffer) {
+        if offerHandler?(offer) == true { return }
         let alert = NSAlert()
         alert.messageText = "\(offer.peerName) wants to send you a file"
         alert.informativeText = "\(offer.name)\n\(ByteCountFormatter.string(fromByteCount: offer.size, countStyle: .file)) · saved to your Downloads folder"
@@ -83,6 +98,7 @@ final class FileTransferCoordinator: ObservableObject {
     }
 
     private func show(_ info: FileTransferInfo) {
+        changes.send(info)
         switch info.state {
         case "done": status = info.outgoing ? "Sent \(info.name)" : "Received \(info.name)"
         case "failed", "rejected", "cancelled": status = "\(info.name): \(info.state)"

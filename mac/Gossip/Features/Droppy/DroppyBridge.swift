@@ -31,8 +31,14 @@ import Security
 /// `messages.open` / `messages.close`, `messages.thread` (`threadId`), `messages.send` (`phoneId`, `address`, `body`),
 /// `apps` (`deviceId`), `apps.close`, `app.open` (`deviceId`, `package`), `dnd` (`deviceId`, `enabled`), `hotspot`
 /// (`deviceId`, `enabled`), `clipboard.copy` (`id` of a history entry, copied whole), `messages.contacts` (`requestId`,
-/// `query`: the contacts matching a name or number) and `lockOnLeave` (`deviceId`, `enabled`: asks the phone to arm or
-/// disarm Lock on Leave for this Mac).
+/// `query`: the contacts matching a name or number), `lockOnLeave` (`deviceId`, `enabled`: asks the phone to arm or
+/// disarm Lock on Leave for this Mac), `url.open` (`deviceId`, `url`: an http(s) link the phone opens) and `phone.dial`
+/// (`deviceId`, `number`: the phone calls it), `file.send` (`deviceId`, `paths`: up to 20 regular files),
+/// `file.respond` (`transferId`, `accept`) and `file.cancel` (`transferId`).
+///
+/// File transfer, server → client: `file.offer` (`transferId`, `deviceId`, `name`, `size`) while a client is connected,
+/// which answers it instead of Gossip's alert, and `file.transfer` (`transferId`, `deviceId`, `name`, `size`, `outgoing`,
+/// `state`, `bytes`, and `path` once a received file is in Downloads), at most four times a second per transfer.
 ///
 /// All bookkeeping is on the main queue; each client gets a serial queue for its blocking writes.
 final class DroppyBridge {
@@ -71,6 +77,9 @@ final class DroppyBridge {
     private let clipboard: ClipboardSyncManager
     private let proximity: BLEProximityMonitor
     private let trusted: TrustedDevicesStore
+    private let fileTransfer: FileTransferCoordinator
+    /// When each transfer last went out to clients, and in what state, so progress is sent a few times a second.
+    private var transferSent: [String: (state: String, at: Date)] = [:]
     /// The phone's song as this Mac's Now Playing session while a client is connected, so Droppy's player follows it.
     private lazy var phoneNowPlaying = PhoneNowPlaying(media: media)
 
@@ -100,7 +109,8 @@ final class DroppyBridge {
     init(transport: TransportManager, battery: BatterySyncManager, notifications: NotificationMirrorManager,
          ring: RingManager, media: MediaControlManager, messages: MessagesManager, screenMirror: ScreenMirrorController,
          hotspot: InstantHotspot, clipboard: ClipboardSyncManager, proximity: BLEProximityMonitor,
-         trusted: TrustedDevicesStore = .shared) {
+         fileTransfer: FileTransferCoordinator, trusted: TrustedDevicesStore = .shared) {
+        self.fileTransfer = fileTransfer
         self.transport = transport
         self.battery = battery
         self.notifications = notifications
@@ -171,6 +181,16 @@ final class DroppyBridge {
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.broadcastState() }
+            .store(in: &cancellables)
+
+        fileTransfer.offerHandler = { [weak self] offer in
+            guard let self, !self.clients.isEmpty else { return false }
+            self.broadcast(["type": "file.offer", "transferId": offer.transferId, "deviceId": offer.peerId,
+                            "name": offer.name, "size": offer.size])
+            return true
+        }
+        fileTransfer.changes
+            .sink { [weak self] info in self?.transferChanged(info) }
             .store(in: &cancellables)
 
         media.$nowPlayingByDevice
@@ -357,6 +377,21 @@ final class DroppyBridge {
         }
     }
 
+    private func transferChanged(_ info: FileTransferInfo) {
+        let now = Date()
+        if let last = transferSent[info.transferId], last.state == info.state, now.timeIntervalSince(last.at) < 0.25 { return }
+        transferSent[info.transferId] = (info.state, now)
+        if ["done", "failed", "rejected", "cancelled"].contains(info.state) { transferSent[info.transferId] = nil }
+        var message: [String: Any] = ["type": "file.transfer", "transferId": info.transferId, "deviceId": info.peerId,
+                                      "name": info.name, "size": info.size, "outgoing": info.outgoing,
+                                      "state": info.state, "bytes": info.bytes]
+        if !info.outgoing, info.state == "done",
+           let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first {
+            message["path"] = downloads.appendingPathComponent(info.name).path
+        }
+        broadcast(message)
+    }
+
     private func broadcast(_ message: [String: Any]) {
         for client in clients.values { send(message, to: client) }
     }
@@ -436,6 +471,28 @@ final class DroppyBridge {
             guard let deviceId = string("deviceId", 200), isTrusted(deviceId), let enabled = object["enabled"] as? Bool else { return }
             try? transport?.send(envelope: Envelope(type: "lock_on_leave.set", senderId: IdentityKeyStore.shared.deviceId,
                                                     recipientId: deviceId, payload: .object(["enabled": .bool(enabled)])))
+        case "url.open":
+            guard let deviceId = string("deviceId", 200), isTrusted(deviceId), let url = string("url", 2048),
+                  let scheme = URL(string: url)?.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return }
+            try? transport?.send(envelope: Envelope(type: "url.open", senderId: IdentityKeyStore.shared.deviceId,
+                                                    recipientId: deviceId, payload: .object(["url": .string(url)])))
+        case "phone.dial":
+            guard let deviceId = string("deviceId", 200), isTrusted(deviceId), let number = string("number", 64) else { return }
+            try? transport?.send(envelope: Envelope(type: "phone.dial", senderId: IdentityKeyStore.shared.deviceId,
+                                                    recipientId: deviceId, payload: .object(["number": .string(number)])))
+        case "file.send":
+            guard let deviceId = string("deviceId", 200), let device = trusted.devices.first(where: { $0.deviceId == deviceId }),
+                  let paths = object["paths"] as? [String], (1...20).contains(paths.count) else { return }
+            let urls = paths.map { URL(fileURLWithPath: $0) }.filter { url in
+                (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+            }
+            if !urls.isEmpty { fileTransfer.send(urls, to: device) }
+        case "file.respond":
+            guard let id = string("transferId", 100), let accept = object["accept"] as? Bool else { return }
+            fileTransfer.respond(id, accept: accept)
+        case "file.cancel":
+            guard let id = string("transferId", 100) else { return }
+            fileTransfer.cancel(id)
         case "messages.send":
             guard let phoneId = string("phoneId", 200), isTrusted(phoneId), let address = string("address", 64),
                   let body = string("body", 2000) else { return }

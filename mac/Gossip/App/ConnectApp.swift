@@ -97,14 +97,15 @@ struct ConnectApp: App {
         )
         let ring = RingManager(transportManager: transport)
         _ringManager = StateObject(wrappedValue: ring)
-        _fileTransfer = StateObject(wrappedValue: FileTransferCoordinator(transport: transport))
+        let fileTransfer = FileTransferCoordinator(transport: transport)
+        _fileTransfer = StateObject(wrappedValue: fileTransfer)
         let battery = BatterySyncManager(transportManager: transport)
         _batterySyncManager = StateObject(wrappedValue: battery)
         battery.start()
         UniversalControlCoordinator.shared.configure(transport: transport, trustedDevices: TrustedDevicesStore.shared, battery: battery)
         droppyBridge = DroppyBridge(transport: transport, battery: battery, notifications: notificationMirror,
                                     ring: ring, media: mediaControl, messages: messagesManager, screenMirror: screenMirror,
-                                    hotspot: hotspot, clipboard: clipboardSync, proximity: bleMonitor)
+                                    hotspot: hotspot, clipboard: clipboardSync, proximity: bleMonitor, fileTransfer: fileTransfer)
         droppyBridge.start()
         // While the droplet is connected it shows notifications and battery alerts; Gossip's own would be duplicates.
         notificationMirror.suppressesLocalBanners = { [droppyBridge] in droppyBridge.hasClients }

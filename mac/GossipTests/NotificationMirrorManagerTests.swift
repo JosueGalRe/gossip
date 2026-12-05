@@ -42,6 +42,18 @@ final class NotificationMirrorManagerTests: XCTestCase {
         XCTAssertEqual(decoded.body, "Running 5 min late")
         XCTAssertNil(decoded.iconBase64)
         XCTAssertTrue(decoded.hasReplyAction)
+        XCTAssertEqual(decoded.webLinks, [])
+    }
+
+    func testOnlyWebLinksAreOffered() throws {
+        let payload: JSONValue = .object([
+            "id": .string("1"), "appPackage": .string("com.google.android.gm"), "appName": .string("Gmail"),
+            "title": .string("t"), "body": .string("b"), "hasReplyAction": .bool(false), "timestamp": .number(1),
+            "links": .array([.string("javascript:alert(1)"), .string("https://github.com/a/b/issues/1"), .string("file:///etc/hosts"),
+                             .string("http://x.io/p"), .string("https:///nohost")]),
+        ])
+        let decoded = try makeManager().decode(NotificationPostedPayload.self, from: payload)
+        XCTAssertEqual(decoded.webLinks.map(\.absoluteString), ["https://github.com/a/b/issues/1", "http://x.io/p"])
     }
 
     func testDecodeNotificationRemovedPayload() throws {

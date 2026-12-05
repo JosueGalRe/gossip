@@ -199,7 +199,8 @@ class NotificationListenerImpl : NotificationListenerService() {
             pictureBase64 = NotificationRichContent.pictureBase64(applicationContext, notification),
             actions = NotificationRichContent.actions(notification),
             smartReplies = NotificationRichContent.smartReplies(notification, ranking, replyAction),
-            live = live
+            live = live,
+            links = NotificationRichContent.links(notification)
         )
         send(payload.toEnvelope(senderId = deviceId()))
     }
@@ -218,6 +219,10 @@ class NotificationListenerImpl : NotificationListenerService() {
         if (sbn.notification.extras.getBoolean(EXTRA_IS_MIRROR, false)) return false
         // A plain persistent notification ("VPN on") stays out; one worth following live (a call, a timer, a delivery) goes.
         if (!sbn.isClearable && sbn.notification.flags and Notification.FLAG_ONGOING_EVENT != 0 &&
+            NotificationRichContent.live(sbn.notification) == null) return false
+        // A foreground service's own notification (Wavelet's "Tap for more options", a VPN) only says the service runs; since
+        // Android 14 the user can dismiss it, so the check above lets it through. One worth following live still goes.
+        if (sbn.notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0 &&
             NotificationRichContent.live(sbn.notification) == null) return false
         // A group summary ("4 messages from 2 chats") only restates its children, which are mirrored on their own and
         // carry the reply action; mirroring it too shows the summary last, in place of the actual message.

@@ -14,7 +14,30 @@ class RicherNotificationPayloadTest {
 
     @Test fun aPlainNotificationCarriesNoNewFields() {
         val p = base().toEnvelope("phone").payload
-        for (k in listOf("avatarBase64", "pictureBase64", "actions", "smartReplies", "live")) assertFalse(k, p.containsKey(k))
+        for (k in listOf("avatarBase64", "pictureBase64", "actions", "smartReplies", "live", "links")) assertFalse(k, p.containsKey(k))
+    }
+
+    @Test fun linksAreEncodedWhenPresent() {
+        val p = base().copy(links = listOf("https://github.com/a/b/issues/1")).toEnvelope("phone").payload
+        assertEquals("[\"https://github.com/a/b/issues/1\"]", p["links"].toString())
+    }
+
+    @Test fun linksWrittenOutLoseTheSentencesPunctuation() {
+        assertEquals(
+            listOf("https://example.com/a", "http://en.wikipedia.org/wiki/Foo_(bar)", "https://x.io/p?q=1"),
+            NotificationRichContent.linksInText(
+                "See https://example.com/a. Also (http://en.wikipedia.org/wiki/Foo_(bar)), or https://x.io/p?q=1!"
+            )
+        )
+    }
+
+    @Test fun onlyWebLinksEachOnceAtMostThree() {
+        assertEquals(
+            listOf("https://a.io", "HTTP://b.io", "https://c.io"),
+            NotificationRichContent.webLinks(listOf("mailto:x@y.z", "https://a.io", "HTTP://b.io", "https://a.io", "javascript:alert(1)",
+                "https://c.io", "https://d.io"))
+        )
+        assertEquals(null, NotificationRichContent.webLinks(listOf("tel:123", "https://" + "a".repeat(2050))))
     }
 
     @Test fun richFieldsAreEncodedWhenPresent() {

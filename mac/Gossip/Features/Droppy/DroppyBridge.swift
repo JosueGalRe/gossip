@@ -523,6 +523,8 @@ final class DroppyBridge {
             message["actions"] = actions.map { ["index": $0.index, "title": $0.title] as [String: Any] }
         }
         if let replies = posted.smartReplies, !replies.isEmpty { message["smartReplies"] = replies }
+        let links = posted.webLinks
+        if !links.isEmpty { message["links"] = links.map(\.absoluteString) }
         if let live = posted.live {
             var entry: [String: Any] = [
                 "indeterminate": live.indeterminate ?? false,

@@ -9,6 +9,8 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.notification.NotificationListenerService
+import android.text.Spanned
+import android.text.style.URLSpan
 import android.util.Base64
 import androidx.core.app.NotificationCompat
 import dev.vmd1.gossip.util.Log
@@ -71,6 +73,37 @@ object NotificationRichContent {
             ?.take(MAX_ACTIONS)
             ?.map { (index, action) -> NotificationActionInfo(index, action.title.toString().take(40)) }
             ?.takeIf { it.isNotEmpty() }
+
+    /** The web links in the notification's text, at most [NotificationPostedPayload.MAX_LINKS]: the app's own links first,
+     *  in reading order (an email's "view it on GitHub" carries its address only in a span), then addresses written out. */
+    fun links(notification: Notification): List<String>? {
+        val texts = listOfNotNull(
+            notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT),
+            notification.extras.getCharSequence(Notification.EXTRA_TEXT)
+        )
+        val spanned = texts.flatMap { text ->
+            (text as? Spanned)?.let { s -> s.getSpans(0, s.length, URLSpan::class.java).sortedBy(s::getSpanStart).map { it.url } }
+                .orEmpty()
+        }
+        return webLinks(spanned + texts.flatMap { linksInText(it.toString()) })
+    }
+
+    private val urlPattern = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
+
+    /** Addresses written out in [text], without the punctuation that ends the sentence around them. */
+    fun linksInText(text: String): List<String> = urlPattern.findAll(text).map { match ->
+        var url = match.value.trimEnd('.', ',', ';', ':', '!', '?')
+        // A closing parenthesis belongs to the address only when it opened one (Wikipedia's "Foo_(bar)").
+        while (url.endsWith(")") && url.count { it == '(' } < url.count { it == ')' }) url = url.dropLast(1).trimEnd('.', ',', ';', ':', '!', '?')
+        url
+    }.toList()
+
+    /** `http` and `https` only, each once and short enough to open, at most [NotificationPostedPayload.MAX_LINKS]. */
+    fun webLinks(candidates: List<String>): List<String>? = candidates
+        .filter { it.length <= 2048 && (it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)) }
+        .distinct()
+        .take(NotificationPostedPayload.MAX_LINKS)
+        .takeIf { it.isNotEmpty() }
 
     /** The app's own canned replies (`RemoteInput.choices`), then the system's smart replies for this notification. */
     fun smartReplies(notification: Notification, ranking: NotificationListenerService.Ranking?, replyAction: Notification.Action?): List<String>? {

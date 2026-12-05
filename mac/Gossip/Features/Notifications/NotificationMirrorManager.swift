@@ -486,6 +486,15 @@ struct NotificationPostedPayload: Codable {
     let actions: [NotificationActionInfo]?
     let smartReplies: [String]?
     let live: NotificationLive?
+    /// The `http(s)` links in its text, the app's own link spans first.
+    let links: [String]?
+
+    /// [links] a receiver may offer to open: `http` and `https` URLs only, at most 3.
+    var webLinks: [URL] {
+        (links ?? []).compactMap(URL.init(string:))
+            .filter { ["http", "https"].contains($0.scheme?.lowercased() ?? "") && $0.host?.isEmpty == false }
+            .prefix(3).map { $0 }
+    }
 }
 
 struct NotificationActionInfo: Codable {

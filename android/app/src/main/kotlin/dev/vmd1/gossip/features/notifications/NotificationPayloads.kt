@@ -62,7 +62,9 @@ data class NotificationPostedPayload(
     /** Suggested one-tap replies, at most [MAX_SMART_REPLIES]: the app's own choices, then the system's smart replies. */
     val smartReplies: List<String>? = null,
     /** Set for an ongoing notification worth following live: a call, a timer, a delivery or download in progress. */
-    val live: NotificationLive? = null
+    val live: NotificationLive? = null,
+    /** The `http(s)` links in its text, at most [MAX_LINKS], the app's own (spans) first. */
+    val links: List<String>? = null
 ) {
     /** Broadcast (not targeted): every other trusted device in the mesh — Macs *and*
      *  other Android devices (phones/tablets) — should mirror this notification, not
@@ -78,6 +80,7 @@ data class NotificationPostedPayload(
         private val json = Json { encodeDefaults = true; explicitNulls = false }
         const val MAX_ACTIONS = 3
         const val MAX_SMART_REPLIES = 3
+        const val MAX_LINKS = 3
         const val MAX_PICTURE_BASE64_CHARS = 400_000
     }
 }

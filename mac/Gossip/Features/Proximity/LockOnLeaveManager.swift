@@ -68,7 +68,7 @@ final class LockOnLeaveManager {
     /// workaround — left that permission stuck unable to even register in System Settings.
     /// A private API is an acceptable tradeoff here since this project isn't distributed
     /// through the App Store (no review gate to fail); revisit if that ever changes.
-    private static func lockScreen() {
+    static func lockScreen() {
         typealias LockFunction = @convention(c) () -> Void
         guard let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/A/login", RTLD_NOW) else {
             gossipError("Gossip: " + "lockScreen: dlopen login.framework failed: \(dlerror().map { String(cString: $0) } ?? "unknown")")

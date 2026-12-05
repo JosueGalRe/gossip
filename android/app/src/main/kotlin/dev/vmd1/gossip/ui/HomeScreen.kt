@@ -137,6 +137,8 @@ fun GossipHome(
     onTogglePause: () -> Unit,
     quietNotification: Boolean,
     onSetQuietNotification: (Boolean) -> Unit,
+    macControls: Boolean,
+    onSetMacControls: (Boolean) -> Unit,
     warnings: List<HomeWarning>,
     notificationAccessGranted: Boolean,
     onToggleRing: (deviceId: String) -> Unit,
@@ -187,6 +189,8 @@ fun GossipHome(
                 notificationAccessGranted = notificationAccessGranted,
                 quietNotification = quietNotification,
                 onSetQuietNotification = onSetQuietNotification,
+                macControls = macControls,
+                onSetMacControls = onSetMacControls,
                 onOpen = onOpen
             )
         }
@@ -471,6 +475,8 @@ private fun HomeSheet(
     notificationAccessGranted: Boolean,
     quietNotification: Boolean,
     onSetQuietNotification: (Boolean) -> Unit,
+    macControls: Boolean,
+    onSetMacControls: (Boolean) -> Unit,
     onOpen: (SettingsPage) -> Unit
 ) {
     Column(
@@ -491,6 +497,7 @@ private fun HomeSheet(
         SettingsMenuRow("All features", "Every switch, with clipboard history") { onOpen(SettingsPage.FEATURES) }
         ThemeRow()
         SwitchRow("Quiet notification", "Keep Gossip's status out of the status bar", quietNotification, onSetQuietNotification)
+        SwitchRow("Mac controls", "Your Mac's play, skip and volume keys in the notification shade", macControls, onSetMacControls)
         AddTileRow()
     }
 }

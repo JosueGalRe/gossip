@@ -43,7 +43,7 @@ enum Feature: String, CaseIterable, Identifiable {
         case .findDevice: return "Let paired devices make this Mac ring so you can find it, and ring theirs."
         case .battery: return "Share this Mac's battery level and get low-battery alerts for paired devices."
         case .universalControl: return "Push the pointer off a screen edge to use this Mac's mouse and keyboard on your tablets and phones."
-        case .phoneInput: return "Let a paired phone move the pointer, click, scroll and type on this Mac. Needs Accessibility."
+        case .phoneInput: return "Let a paired phone move the pointer, click, type, play and skip music, change the volume and lock this Mac. Needs Accessibility."
         case .messages: return "Read and send your phone's text messages (SMS) from this Mac. Also needs the SMS permission on the phone."
         }
     }

@@ -18,6 +18,10 @@ final class PhoneInputTests: XCTestCase {
         XCTAssertEqual(PhoneInputAction.parse(.object(["kind": .string("scroll"), "dx": .number(0), "dy": .number(9)])), .scroll(dx: 0, dy: 9))
         XCTAssertEqual(PhoneInputAction.parse(.object(["kind": .string("key"), "key": .string("return")])), .key(name: "return", down: nil))
         XCTAssertEqual(PhoneInputAction.parse(.object(["kind": .string("text"), "text": .string("héllo")])), .text("héllo"))
+        XCTAssertEqual(PhoneInputAction.parse(.object(["kind": .string("key"), "key": .string("playpause")])), .key(name: "playpause", down: nil))
+        XCTAssertEqual(PhoneInputAction.parse(.object(["kind": .string("lock")])), .lock)
+        XCTAssertEqual(PhoneInputKeys.media(for: "next"), 19)
+        XCTAssertNil(PhoneInputKeys.media(for: "return"))
     }
 
     func testRejectsMalformedAndClamps() {

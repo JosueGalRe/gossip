@@ -59,6 +59,8 @@ class PeripheralInputSender(
     @Synchronized fun click(button: Int, count: Int = 1) { flush(); enqueue("click") { put("button", JsonPrimitive(button)); put("count", JsonPrimitive(count)) } }
     @Synchronized fun button(button: Int, down: Boolean) { flush(); enqueue("button") { put("button", JsonPrimitive(button)); put("down", JsonPrimitive(down)) } }
     @Synchronized fun key(name: String) { flush(); enqueue("key") { put("key", JsonPrimitive(name)) } }
+    /** Locks the Mac's screen (this fork's `lock` kind). */
+    @Synchronized fun lock() { flush(); enqueue("lock") {} }
     @Synchronized fun text(text: String) { if (text.isEmpty()) return; flush(); enqueue("text") { put("text", JsonPrimitive(text)) } }
 
     fun close() = queue.close()

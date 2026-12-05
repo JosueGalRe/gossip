@@ -649,6 +649,7 @@ fun ConnectHomeScreen(
 
     val gossipStatus by (gossipControl?.status?.collectAsState() ?: remember { mutableStateOf(dev.vmd1.gossip.service.GossipStatus()) })
     val quiet by (gossipControl?.quiet?.collectAsState() ?: remember { mutableStateOf(false) })
+    val macControls by (gossipControl?.macControls?.collectAsState() ?: remember { mutableStateOf(false) })
 
     // What keeps a feature from working, with its fix a tap away (the same checks as Settings → Permissions).
     val warnings = buildList {
@@ -688,6 +689,8 @@ fun ConnectHomeScreen(
         onTogglePause = { gossipControl?.let { if (it.isPaused) it.resume() else it.pause() } },
         quietNotification = quiet,
         onSetQuietNotification = { gossipControl?.setQuiet(it) },
+        macControls = macControls,
+        onSetMacControls = { gossipControl?.setMacControls(it) },
         warnings = warnings,
         notificationAccessGranted = notificationAccessGranted,
         onToggleRing = onToggleRing,

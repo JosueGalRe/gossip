@@ -10,6 +10,7 @@ enum PhoneInputAction: Equatable {
     case scroll(dx: Double, dy: Double)
     case key(name: String, down: Bool?)
     case text(String)
+    case lock
 
     /// Largest accepted pointer/scroll delta per message, in points; larger values are clamped (a broken sender can't fling the pointer).
     static let maxDelta = 2000.0
@@ -33,12 +34,15 @@ enum PhoneInputAction: Equatable {
             guard let dx = num("dx"), let dy = num("dy") else { return nil }
             return .scroll(dx: clamp(dx), dy: clamp(dy))
         case "key":
-            guard let name = payload["key"]?.stringValue, PhoneInputKeys.code(for: name) != nil else { return nil }
+            guard let name = payload["key"]?.stringValue,
+                  PhoneInputKeys.code(for: name) != nil || PhoneInputKeys.media(for: name) != nil else { return nil }
             if case .bool(let down)? = payload["down"] { return .key(name: name, down: down) }
             return .key(name: name, down: nil)
         case "text":
             guard let text = payload["text"]?.stringValue, !text.isEmpty else { return nil }
             return .text(String(text.prefix(maxTextLength)))
+        case "lock":
+            return .lock
         default:
             return nil
         }
@@ -63,6 +67,19 @@ enum PhoneInputKeys {
         case "end": return 119
         case "pageup": return 116
         case "pagedown": return 121
+        default: return nil
+        }
+    }
+
+    /// Media and volume keys, to their `NX_KEYTYPE_*` codes: they go to whatever is Now Playing, as the keyboard's do.
+    static func media(for name: String) -> Int? {
+        switch name {
+        case "volumeup": return 0
+        case "volumedown": return 1
+        case "mute": return 7
+        case "playpause": return 16
+        case "next": return 19
+        case "previous": return 20
         default: return nil
         }
     }
@@ -142,6 +159,8 @@ final class SystemPhoneInputInjector: PhoneInputInjector {
     private let source = CGEventSource(stateID: .hidSystemState)
 
     func perform(_ action: PhoneInputAction) {
+        // Locking posts no event, so it needs no Accessibility.
+        if action == .lock { return LockOnLeaveManager.lockScreen() }
         guard AXIsProcessTrusted() else { return }
         switch action {
         case .move(let dx, let dy):
@@ -155,6 +174,10 @@ final class SystemPhoneInputInjector: PhoneInputInjector {
             CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: Int32(dy.rounded()), wheel2: Int32(dx.rounded()), wheel3: 0)?
                 .post(tap: .cghidEventTap)
         case .key(let name, let down):
+            if let media = PhoneInputKeys.media(for: name) {
+                for d in (down.map { [$0] } ?? [true, false]) { postMedia(media, down: d) }
+                return
+            }
             guard let code = PhoneInputKeys.code(for: name) else { return }
             for d in (down.map { [$0] } ?? [true, false]) {
                 CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: d)?.post(tap: .cghidEventTap)
@@ -166,7 +189,17 @@ final class SystemPhoneInputInjector: PhoneInputInjector {
                 event?.keyboardSetUnicodeString(stringLength: utf16.count, unicodeString: utf16)
                 event?.post(tap: .cghidEventTap)
             }
+        case .lock:
+            break
         }
+    }
+
+    /// A system-defined key event, the one the keyboard's media keys post (subtype 8, the key in data1's high 16 bits).
+    private func postMedia(_ key: Int, down: Bool) {
+        let state = down ? 0xa : 0xb
+        NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(state << 8)),
+                           timestamp: 0, windowNumber: 0, context: nil, subtype: 8, data1: (key << 16) | (state << 8), data2: -1)?
+            .cgEvent?.post(tap: .cghidEventTap)
     }
 
     private func moveBy(dx: Double, dy: Double) {

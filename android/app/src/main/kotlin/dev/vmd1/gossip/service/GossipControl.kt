@@ -52,6 +52,10 @@ class GossipControl private constructor(private val context: Context) {
     /** The status notification kept out of the status bar (its channel at minimum importance). */
     val quiet: StateFlow<Boolean> = _quiet
 
+    private val _macControls = MutableStateFlow(prefs.getBoolean(KEY_MAC_CONTROLS, false))
+    /** The connected Mac's media keys as a notification in the shade (off until the user turns it on). */
+    val macControls: StateFlow<Boolean> = _macControls
+
     val isPaused: Boolean get() = _status.value.paused
 
     fun pause() {
@@ -76,6 +80,11 @@ class GossipControl private constructor(private val context: Context) {
         _quiet.value = quiet
     }
 
+    fun setMacControls(on: Boolean) {
+        prefs.edit().putBoolean(KEY_MAC_CONTROLS, on).apply()
+        _macControls.value = on
+    }
+
     /** From the running service: the paired device it shows and how it is reached. */
     internal fun publish(status: GossipStatus) {
         if (_status.value == status) return
@@ -87,6 +96,7 @@ class GossipControl private constructor(private val context: Context) {
     companion object {
         private const val KEY_PAUSED = "paused"
         private const val KEY_QUIET = "quietNotification"
+        private const val KEY_MAC_CONTROLS = "macControlsNotification"
 
         @Volatile private var instance: GossipControl? = null
         fun getInstance(context: Context): GossipControl = instance ?: synchronized(this) {

@@ -61,6 +61,7 @@ class SyncForegroundService : Service() {
     private lateinit var bleProximityMonitor: BLEProximityMonitor
     private lateinit var lockOnLeaveManager: LockOnLeaveManager
     private lateinit var handoffManager: dev.vmd1.gossip.features.handoff.HandoffManager
+    private lateinit var macControls: dev.vmd1.gossip.features.peripheral.MacControls
     private var shizukuManager: dev.vmd1.gossip.features.hotspot.ShizukuManager? = null
     private var messagesBridge: dev.vmd1.gossip.features.messages.MessagesBridge? = null
     private var smsObserver: android.database.ContentObserver? = null
@@ -337,6 +338,8 @@ class SyncForegroundService : Service() {
             scope = serviceScope,
             shizukuReady = { shizukuManager?.state?.value == dev.vmd1.gossip.features.hotspot.ShizukuManager.State.CONNECTED }
         ).also { it.start() }
+        // The Mac's media keys in the shade and its lock tile (this fork).
+        macControls = dev.vmd1.gossip.features.peripheral.MacControls(applicationContext, transportManager, identity.deviceId, serviceScope)
         registerReceiver(
             object : android.content.BroadcastReceiver() {
                 override fun onReceive(ctx: android.content.Context, intent: Intent) { ringManager.stopRinging() }
@@ -670,6 +673,10 @@ class SyncForegroundService : Service() {
                 // Already running: ringing is all this start was for.
                 if (started) return START_STICKY
             }
+            ACTION_MAC_KEY -> {
+                intent.getStringExtra(EXTRA_KEY)?.let { macControls.press(control.status.value, it) }
+                if (started) return START_STICKY
+            }
         }
         // Paused, and started by something that didn't know (a sticky restart, an old shortcut): stay off.
         if (control.isPaused) {
@@ -719,9 +726,11 @@ class SyncForegroundService : Service() {
                 if (control.isPaused) return@collect
                 control.publish(status)
                 refreshNotification()
+                macControls.show(status, control.macControls.value)
             }
         }
         serviceScope.launch { control.quiet.collect { refreshNotification() } }
+        serviceScope.launch { control.macControls.collect { macControls.show(control.status.value, it) } }
     }
 
     private fun refreshNotification() {
@@ -763,6 +772,7 @@ class SyncForegroundService : Service() {
         hotspotStateManager.stop()
         lockOnLeaveManager.stop()
         handoffManager.stop()
+        macControls.stop()
         ringManager.shutdown()
         batterySyncManager.stop()
         networkStateManager?.stop()
@@ -897,6 +907,9 @@ class SyncForegroundService : Service() {
         /** Ring [EXTRA_DEVICE_ID], or stop ringing it (the widget's button). */
         const val ACTION_RING = "dev.vmd1.gossip.RING"
         const val EXTRA_DEVICE_ID = "deviceId"
+        /** Press [EXTRA_KEY] (a media key or `lock`) on the connected Mac (the Mac controls notification and tile). */
+        const val ACTION_MAC_KEY = "dev.vmd1.gossip.MAC_KEY"
+        const val EXTRA_KEY = "key"
         private const val CHANNEL_ID = "connect_sync"
         private const val QUIET_CHANNEL_ID = "connect_sync_quiet"
         private const val ACTION_STOP_RING = "dev.vmd1.gossip.STOP_RING"

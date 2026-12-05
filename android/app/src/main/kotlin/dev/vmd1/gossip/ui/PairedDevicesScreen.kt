@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Laptop
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.TabletMac
@@ -49,6 +50,7 @@ internal val DeviceType.icon: ImageVector
         DeviceType.MAC -> Icons.Default.Laptop
         DeviceType.ANDROID_PHONE -> Icons.Default.PhoneAndroid
         DeviceType.ANDROID_TABLET -> Icons.Default.TabletMac
+        DeviceType.WINDOWS, DeviceType.LINUX -> Icons.Default.Computer
     }
 
 private const val HOTSPOT_OVERRIDE_MS = 30_000L

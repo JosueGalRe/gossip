@@ -219,7 +219,7 @@ fun GossipHome(
                                 HeroAction(Icons.Default.TouchApp, "Trackpad", accent) { onTrackpad(hero.deviceId, hero.deviceName) }
                             }
                             // Android → Android mirroring needs the same network.
-                            if (hero.deviceType != DeviceType.MAC && reach == Connectivity.DIRECT) {
+                            if ((hero.deviceType == DeviceType.ANDROID_PHONE || hero.deviceType == DeviceType.ANDROID_TABLET) && reach == Connectivity.DIRECT) {
                                 HeroAction(Icons.Default.Cast, "Mirror", accent) { onMirror(hero.deviceId, hero.deviceName) }
                             }
                             if (hero.deviceType == DeviceType.ANDROID_PHONE) {
@@ -244,7 +244,7 @@ fun GossipHome(
             device = device,
             onSetFallbackHost = onSetFallbackHost,
             // Only phones are seen over Bluetooth, and nothing locks a phone this way.
-            showLockOnLeaveToggle = isPhone && device.deviceType != DeviceType.ANDROID_PHONE,
+            showLockOnLeaveToggle = isPhone && device.deviceType == DeviceType.MAC,
             onSetLockOnLeave = onSetLockOnLeave,
             onForget = {
                 onForget(device.deviceId)

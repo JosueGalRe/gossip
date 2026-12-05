@@ -105,7 +105,8 @@ struct ConnectApp: App {
         UniversalControlCoordinator.shared.configure(transport: transport, trustedDevices: TrustedDevicesStore.shared, battery: battery)
         droppyBridge = DroppyBridge(transport: transport, battery: battery, notifications: notificationMirror,
                                     ring: ring, media: mediaControl, messages: messagesManager, screenMirror: screenMirror,
-                                    hotspot: hotspot, clipboard: clipboardSync, proximity: bleMonitor, fileTransfer: fileTransfer)
+                                    hotspot: hotspot, clipboard: clipboardSync, proximity: bleMonitor, fileTransfer: fileTransfer,
+                                    phoneFiles: PhoneFilesMounts(transport: transport))
         droppyBridge.start()
         // While the droplet is connected it shows notifications and battery alerts; Gossip's own would be duplicates.
         notificationMirror.suppressesLocalBanners = { [droppyBridge] in droppyBridge.hasClients }

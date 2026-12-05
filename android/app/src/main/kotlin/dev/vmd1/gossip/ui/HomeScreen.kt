@@ -139,6 +139,8 @@ fun GossipHome(
     onSetQuietNotification: (Boolean) -> Unit,
     macControls: Boolean,
     onSetMacControls: (Boolean) -> Unit,
+    phoneFiles: Boolean,
+    onSetPhoneFiles: (Boolean) -> Unit,
     warnings: List<HomeWarning>,
     notificationAccessGranted: Boolean,
     onToggleRing: (deviceId: String) -> Unit,
@@ -191,6 +193,8 @@ fun GossipHome(
                 onSetQuietNotification = onSetQuietNotification,
                 macControls = macControls,
                 onSetMacControls = onSetMacControls,
+                phoneFiles = phoneFiles,
+                onSetPhoneFiles = onSetPhoneFiles,
                 onOpen = onOpen
             )
         }
@@ -477,6 +481,8 @@ private fun HomeSheet(
     onSetQuietNotification: (Boolean) -> Unit,
     macControls: Boolean,
     onSetMacControls: (Boolean) -> Unit,
+    phoneFiles: Boolean,
+    onSetPhoneFiles: (Boolean) -> Unit,
     onOpen: (SettingsPage) -> Unit
 ) {
     Column(
@@ -498,6 +504,7 @@ private fun HomeSheet(
         ThemeRow()
         SwitchRow("Quiet notification", "Keep Gossip's status out of the status bar", quietNotification, onSetQuietNotification)
         SwitchRow("Mac controls", "Your Mac's play, skip and volume keys in the notification shade", macControls, onSetMacControls)
+        SwitchRow("Files on your Mac", "Browse this phone's storage in Finder, read-only", phoneFiles, onSetPhoneFiles)
         AddTileRow()
     }
 }

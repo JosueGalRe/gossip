@@ -56,6 +56,10 @@ class GossipControl private constructor(private val context: Context) {
     /** The connected Mac's media keys as a notification in the shade (off until the user turns it on). */
     val macControls: StateFlow<Boolean> = _macControls
 
+    private val _phoneFiles = MutableStateFlow(prefs.getBoolean(KEY_PHONE_FILES, false))
+    /** A paired computer may read this phone's shared storage (read-only; it also needs All files access). */
+    val phoneFiles: StateFlow<Boolean> = _phoneFiles
+
     val isPaused: Boolean get() = _status.value.paused
 
     fun pause() {
@@ -80,6 +84,11 @@ class GossipControl private constructor(private val context: Context) {
         _quiet.value = quiet
     }
 
+    fun setPhoneFiles(on: Boolean) {
+        prefs.edit().putBoolean(KEY_PHONE_FILES, on).apply()
+        _phoneFiles.value = on
+    }
+
     fun setMacControls(on: Boolean) {
         prefs.edit().putBoolean(KEY_MAC_CONTROLS, on).apply()
         _macControls.value = on
@@ -97,6 +106,7 @@ class GossipControl private constructor(private val context: Context) {
         private const val KEY_PAUSED = "paused"
         private const val KEY_QUIET = "quietNotification"
         private const val KEY_MAC_CONTROLS = "macControlsNotification"
+        private const val KEY_PHONE_FILES = "phoneFilesOnComputer"
 
         @Volatile private var instance: GossipControl? = null
         fun getInstance(context: Context): GossipControl = instance ?: synchronized(this) {

@@ -340,6 +340,15 @@ class SyncForegroundService : Service() {
         ).also { it.start() }
         // The Mac's media keys in the shade and its lock tile (this fork).
         macControls = dev.vmd1.gossip.features.peripheral.MacControls(applicationContext, transportManager, identity.deviceId, serviceScope)
+        // This phone's storage in a computer's Finder, read-only (this fork).
+        dev.vmd1.gossip.features.files.PhoneFilesBridge(
+            selfId = identity.deviceId,
+            scope = serviceScope,
+            send = { envelope, raw -> if (raw == null) transportManager.send(envelope) else transportManager.send(envelope, raw) },
+            isEnabled = { GossipControl.getInstance(applicationContext).phoneFiles.value },
+            hasAccess = { android.os.Environment.isExternalStorageManager() },
+            root = { android.os.Environment.getExternalStorageDirectory() },
+        ).register(messageRouter)
         registerReceiver(
             object : android.content.BroadcastReceiver() {
                 override fun onReceive(ctx: android.content.Context, intent: Intent) { ringManager.stopRinging() }

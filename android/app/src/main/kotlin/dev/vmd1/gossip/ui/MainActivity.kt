@@ -650,6 +650,7 @@ fun ConnectHomeScreen(
     val gossipStatus by (gossipControl?.status?.collectAsState() ?: remember { mutableStateOf(dev.vmd1.gossip.service.GossipStatus()) })
     val quiet by (gossipControl?.quiet?.collectAsState() ?: remember { mutableStateOf(false) })
     val macControls by (gossipControl?.macControls?.collectAsState() ?: remember { mutableStateOf(false) })
+    val phoneFiles by (gossipControl?.phoneFiles?.collectAsState() ?: remember { mutableStateOf(false) })
 
     // What keeps a feature from working, with its fix a tap away (the same checks as Settings → Permissions).
     val warnings = buildList {
@@ -691,6 +692,18 @@ fun ConnectHomeScreen(
         onSetQuietNotification = { gossipControl?.setQuiet(it) },
         macControls = macControls,
         onSetMacControls = { gossipControl?.setMacControls(it) },
+        phoneFiles = phoneFiles,
+        onSetPhoneFiles = { on ->
+            gossipControl?.setPhoneFiles(on)
+            // Reading shared storage outside the app's own folders needs All files access, granted in Settings.
+            if (on && !android.os.Environment.isExternalStorageManager()) {
+                runCatching {
+                    toastContext.startActivity(
+                        Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, android.net.Uri.parse("package:${toastContext.packageName}"))
+                    )
+                }
+            }
+        },
         warnings = warnings,
         notificationAccessGranted = notificationAccessGranted,
         onToggleRing = onToggleRing,

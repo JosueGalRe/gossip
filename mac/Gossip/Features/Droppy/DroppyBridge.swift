@@ -78,6 +78,7 @@ final class DroppyBridge {
     private let proximity: BLEProximityMonitor
     private let trusted: TrustedDevicesStore
     private let fileTransfer: FileTransferCoordinator
+    private let phoneFiles: PhoneFilesMounts
     /// When each transfer last went out to clients, and in what state, so progress is sent a few times a second.
     private var transferSent: [String: (state: String, at: Date)] = [:]
     /// The phone's song as this Mac's Now Playing session while a client is connected, so Droppy's player follows it.
@@ -109,8 +110,9 @@ final class DroppyBridge {
     init(transport: TransportManager, battery: BatterySyncManager, notifications: NotificationMirrorManager,
          ring: RingManager, media: MediaControlManager, messages: MessagesManager, screenMirror: ScreenMirrorController,
          hotspot: InstantHotspot, clipboard: ClipboardSyncManager, proximity: BLEProximityMonitor,
-         fileTransfer: FileTransferCoordinator, trusted: TrustedDevicesStore = .shared) {
+         fileTransfer: FileTransferCoordinator, phoneFiles: PhoneFilesMounts, trusted: TrustedDevicesStore = .shared) {
         self.fileTransfer = fileTransfer
+        self.phoneFiles = phoneFiles
         self.transport = transport
         self.battery = battery
         self.notifications = notifications
@@ -487,6 +489,22 @@ final class DroppyBridge {
                 (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
             }
             if !urls.isEmpty { fileTransfer.send(urls, to: device) }
+        case "files.show":
+            // The phone's storage in Finder; a refusal goes back so the droplet can say what to turn on.
+            guard let deviceId = string("deviceId", 200), let device = trusted.devices.first(where: { $0.deviceId == deviceId }) else { return }
+            Task { @MainActor [weak self] in
+                do {
+                    try await self?.phoneFiles.show(deviceId: deviceId, name: device.deviceName)
+                } catch {
+                    let reason: String
+                    switch error as? PhoneFilesError {
+                    case .refused(let why): reason = why
+                    case .notFound: reason = "not_found"
+                    case .timeout, nil: reason = "timeout"
+                    }
+                    self?.broadcast(["type": "files.error", "deviceId": deviceId, "reason": reason])
+                }
+            }
         case "file.respond":
             guard let id = string("transferId", 100), let accept = object["accept"] as? Bool else { return }
             fileTransfer.respond(id, accept: accept)

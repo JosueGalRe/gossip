@@ -14,7 +14,36 @@ class RicherNotificationPayloadTest {
 
     @Test fun aPlainNotificationCarriesNoNewFields() {
         val p = base().toEnvelope("phone").payload
-        for (k in listOf("avatarBase64", "pictureBase64", "actions", "smartReplies", "live", "links")) assertFalse(k, p.containsKey(k))
+        for (k in listOf("avatarBase64", "pictureBase64", "actions", "smartReplies", "live", "links",
+                "messages", "chatId", "chatTitle", "chatRoute")) assertFalse(k, p.containsKey(k))
+    }
+
+    @Test fun repliesCannotFollowAReusedNotificationKey() {
+        fun matches(json: String) = kotlinx.serialization.json.Json.parseToJsonElement(json).jsonObject.matchesPosting(1700000000000L)
+        assertTrue(matches("""{"id":"legacy"}"""))
+        assertTrue(matches("""{"postedAt":1700000000000}"""))
+        assertFalse(matches("""{"postedAt":1699999999999}"""))
+        assertFalse(matches("""{"postedAt":null}"""))
+        assertFalse(matches("""{"postedAt":"1700000000000"}"""))
+    }
+
+    @Test fun onlyUnambiguousAppMetadataCanRouteAChat() {
+        fun slack(tag: String?) = NotificationRichContent.route("com.Slack", "T12345678", "C12345678", null, tag)
+        assertEquals("T12345678/C12345678", slack(null))
+        assertEquals(null, slack("T12345678:C00000000"))
+        assertEquals(null, NotificationRichContent.route("com.discord", null, "123456789012345678", null, null))
+        assertEquals("@me/123456789012345678", NotificationRichContent.route("com.discord", null, null, "@me:123456789012345678", null))
+        assertEquals(null, NotificationRichContent.route("other", "T12345678", "C12345678", null, null))
+    }
+
+    @Test fun groupConversationKeepsSenderAndDirection() {
+        val sent = base().copy(chatId = "room", messages = listOf(
+            NotificationMessage(10, "Ana", "Hi", false), NotificationMessage(12, null, "Hello", true)
+        )).toEnvelope("phone")
+        val decoded = kotlinx.serialization.json.Json.decodeFromString(NotificationPostedPayload.serializer(), sent.payload.toString())
+        assertEquals("room", decoded.chatId)
+        assertEquals("Ana", decoded.messages!!.first().sender)
+        assertTrue(decoded.messages.last().outgoing)
     }
 
     @Test fun linksAreEncodedWhenPresent() {

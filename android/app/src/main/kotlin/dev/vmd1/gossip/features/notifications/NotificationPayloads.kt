@@ -5,6 +5,7 @@ import dev.vmd1.gossip.protocol.MessageType
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
 /** Bundle extra key set (to `true`) on every notification [NotificationMirrorReceiver]
@@ -41,6 +42,15 @@ data class NotificationLive(
     val promoted: Boolean? = null
 )
 
+@Serializable
+data class NotificationMessage(val timestamp: Long, val sender: String? = null, val text: String, val outgoing: Boolean)
+
+// Older senders omit postedAt. Once present it must identify this exact posting of the notification.
+internal fun JsonObject.matchesPosting(postedAt: Long): Boolean {
+    val value = get("postedAt") ?: return true
+    return value is JsonPrimitive && !value.isString && value.content.toLongOrNull() == postedAt
+}
+
 /** `notification.posted` payload (android -> mac). See `schema/message-types.md`. */
 @Serializable
 data class NotificationPostedPayload(
@@ -64,7 +74,11 @@ data class NotificationPostedPayload(
     /** Set for an ongoing notification worth following live: a call, a timer, a delivery or download in progress. */
     val live: NotificationLive? = null,
     /** The `http(s)` links in its text, at most [MAX_LINKS], the app's own (spans) first. */
-    val links: List<String>? = null
+    val links: List<String>? = null,
+    val chatId: String? = null,
+    val chatTitle: String? = null,
+    val messages: List<NotificationMessage>? = null,
+    val chatRoute: String? = null
 ) {
     /** Broadcast (not targeted): every other trusted device in the mesh — Macs *and*
      *  other Android devices (phones/tablets) — should mirror this notification, not

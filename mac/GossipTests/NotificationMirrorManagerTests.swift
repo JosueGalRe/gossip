@@ -3,6 +3,24 @@ import XCTest
 import GossipCoreKit
 
 final class NotificationMirrorManagerTests: XCTestCase {
+    func testOnlyStructuredRoutesOpenNativeChats() throws {
+        let manager = makeManager()
+        func url(_ app: String, _ route: String) throws -> String? {
+            let item = try manager.decode(NotificationPostedPayload.self, from: .object([
+                "id": .string("1"), "appPackage": .string(app), "appName": .string("Chat"), "title": .string("Ana"),
+                "body": .string("https://discord.com/channels/@me/333333333333333333"), "hasReplyAction": .bool(true),
+                "timestamp": .number(42), "chatRoute": .string(route)
+            ]))
+            return item.chatDestination?.url.absoluteString
+        }
+        XCTAssertEqual(try url("com.Slack", "T12345678/C12345678"), "slack://channel?team=T12345678&id=C12345678")
+        XCTAssertEqual(try url("com.discord", "@me/123456789012345678"), "discord://-/channels/@me/123456789012345678")
+        XCTAssertEqual(try url("org.telegram.messenger", "+15555550123"), "tg://resolve?phone=15555550123")
+        XCTAssertNil(try url("com.Slack", "T12345678/C12345678&text=bad"))
+        XCTAssertNil(try url("com.discord", ""))
+        XCTAssertNil(try url("other", "+15555550123"))
+    }
+
     func makeManager() -> NotificationMirrorManager {
         NotificationMirrorManager(transportManager: TransportManager())
     }

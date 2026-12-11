@@ -473,11 +473,24 @@ final class DroppyBridge {
             guard let enabled = object["enabled"] as? Bool else { return }
             client.observesSharing = enabled
             updateSharingObserver()
+        case "conversation.open":
+            guard let device = string("deviceId", 200), isTrusted(device), let id = string("id", 1000),
+                  let current = active[device]?[id], current.timestamp == object["postedAt"] as? Int64,
+                  let chat = current.chatDestination,
+                  let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: chat.bundle) else {
+                send(["type": "error", "message": "This chat is no longer available."], to: client)
+                return
+            }
+            NSWorkspace.shared.open([chat.url], withApplicationAt: app, configuration: .init()) { _, error in
+                if error != nil { DispatchQueue.main.async { NSWorkspace.shared.open(app) } }
+            }
         case "reply":
             guard let deviceId = string("deviceId", 200), isTrusted(deviceId), let id = string("id", 1000),
                   let text = string("text", 4000) else { return }
             let attempt = string("requestId", 36).flatMap(UUID.init(uuidString:)) ?? UUID()
-            if !notifications.sendReply(id: id, text: text, to: deviceId, attemptId: attempt.uuidString) {
+            let postedAt = object["postedAt"] as? Int64
+            if (object["postedAt"] != nil && (postedAt == nil || active[deviceId]?[id]?.timestamp != postedAt))
+                || !notifications.sendReply(id: id, text: text, to: deviceId, attemptId: attempt.uuidString, postedAt: postedAt) {
                 sendResult(attempt.uuidString, deviceId: deviceId, ok: false)
             }
         case "dismiss":
@@ -688,6 +701,16 @@ final class DroppyBridge {
             message["actions"] = actions.map { ["index": $0.index, "title": $0.title] as [String: Any] }
         }
         if let replies = posted.smartReplies, !replies.isEmpty { message["smartReplies"] = replies }
+        if let id = posted.chatId, !id.isEmpty, id.count <= 256 { message["chatId"] = id }
+        if let title = posted.chatTitle, !title.isEmpty { message["chatTitle"] = String(title.prefix(160)) }
+        if let messages = posted.messages {
+            message["messages"] = messages.suffix(20).map { item -> [String: Any] in
+                var row: [String: Any] = ["timestamp": item.timestamp, "text": String(item.text.prefix(2000)), "outgoing": item.outgoing]
+                if let sender = item.sender { row["sender"] = String(sender.prefix(128)) }
+                return row
+            }
+        }
+        if posted.chatDestination != nil { message["opensChat"] = true }
         let links = posted.webLinks
         if !links.isEmpty { message["links"] = links.map(\.absoluteString) }
         if let live = posted.live {

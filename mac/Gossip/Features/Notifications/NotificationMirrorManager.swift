@@ -335,17 +335,19 @@ final class NotificationMirrorManager: NSObject, ObservableObject {
     /// broadcast — since with more than one Android device in the mesh, a reply must
     /// only be delivered to whichever one actually owns that notification/conversation.
     @discardableResult
-    func sendReply(id: String, text: String, to sourceDeviceId: String, attemptId: String = UUID().uuidString) -> Bool {
+    func sendReply(id: String, text: String, to sourceDeviceId: String, attemptId: String = UUID().uuidString,
+                   postedAt: Int64? = nil) -> Bool {
         guard let transportManager else { return false }
         do {
             // The payload shape (and the per-attempt id the receiver de-duplicates on) is the core's.
             let payloadData = Data(GossipCoreKit.notificationReplyPayload(notificationId: id, text: text, attemptId: attemptId).utf8)
-            let payloadJSON = try JSONDecoder().decode(JSONValue.self, from: payloadData)
+            guard case .object(var fields) = try JSONDecoder().decode(JSONValue.self, from: payloadData) else { return false }
+            if let postedAt { fields["postedAt"] = .number(Double(postedAt)) }
             let envelope = Envelope(
                 type: "notification.reply",
                 senderId: identity.deviceId,
                 recipientId: sourceDeviceId,
-                payload: payloadJSON
+                payload: .object(fields)
             )
             try transportManager.send(envelope: envelope)
             return true
@@ -491,6 +493,37 @@ struct NotificationPostedPayload: Codable {
     let live: NotificationLive?
     /// The `http(s)` links in its text, the app's own link spans first.
     let links: [String]?
+    struct Message: Codable {
+        let timestamp: Int64
+        let sender: String?
+        let text: String
+        let outgoing: Bool
+    }
+    let chatId: String?
+    let chatTitle: String?
+    let messages: [Message]?
+    let chatRoute: String?
+
+    // Only app-supplied identifiers, never URLs in the body or a scheme supplied by the phone.
+    var chatDestination: (bundle: String, url: URL)? {
+        guard let route = chatRoute, route.count <= 64 else { return nil }
+        let parts = route.split(separator: "/", omittingEmptySubsequences: false)
+        switch appPackage {
+        case "com.Slack":
+            guard route.range(of: #"\AT[A-Z0-9]{8,16}/[CDG][A-Z0-9]{8,16}\z"#, options: .regularExpression) != nil,
+                  let url = URL(string: "slack://channel?team=\(parts[0])&id=\(parts[1])") else { return nil }
+            return ("com.tinyspeck.slackmacgap", url)
+        case "com.discord":
+            guard route.range(of: #"\A(@me|[1-9][0-9]{15,19})/[1-9][0-9]{15,19}\z"#, options: .regularExpression) != nil,
+                  let url = URL(string: "discord://-/channels/\(route)") else { return nil }
+            return ("com.hnc.Discord", url)
+        case "org.telegram.messenger", "org.telegram.messenger.web":
+            guard route.range(of: #"\A\+[1-9][0-9]{6,14}\z"#, options: .regularExpression) != nil,
+                  let url = URL(string: "tg://resolve?phone=\(route.dropFirst())") else { return nil }
+            return ("ru.keepcoder.Telegram", url)
+        default: return nil
+        }
+    }
 
     /// [links] a receiver may offer to open: `http` and `https` URLs only, at most 3.
     var webLinks: [URL] {

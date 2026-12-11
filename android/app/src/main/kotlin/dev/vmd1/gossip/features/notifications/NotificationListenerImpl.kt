@@ -58,7 +58,7 @@ class NotificationListenerImpl : NotificationListenerService() {
      *  own reply action, keyed by the same `id` we sent in `notification.posted`. We
      *  cache this at post-time because [StatusBarNotification]/`PendingIntent` can't be
      *  re-queried later by id once the system notification is gone. */
-    private data class ReplyTarget(val pendingIntent: PendingIntent, val remoteInputs: Array<RemoteInput>)
+    private data class ReplyTarget(val pendingIntent: PendingIntent, val remoteInputs: Array<RemoteInput>, val postedAt: Long)
 
     private val replyTargets = ConcurrentHashMap<String, ReplyTarget>()
 
@@ -180,12 +180,13 @@ class NotificationListenerImpl : NotificationListenerService() {
 
         val replyAction = findReplyAction(notification)
         if (replyAction != null) {
-            replyTargets[id] = ReplyTarget(replyAction.actionIntent, replyAction.remoteInputs!!)
+            replyTargets[id] = ReplyTarget(replyAction.actionIntent, replyAction.remoteInputs!!, sbn.postTime)
         } else {
             replyTargets.remove(id)
         }
         val ranking = runCatching { Ranking().takeIf { currentRanking?.getRanking(id, it) == true } }.getOrNull()
 
+        val chat = NotificationRichContent.chat(notification, sbn.packageName, sbn.tag)
         val payload = NotificationPostedPayload(
             id = id,
             appPackage = sbn.packageName,
@@ -200,7 +201,11 @@ class NotificationListenerImpl : NotificationListenerService() {
             actions = NotificationRichContent.actions(notification),
             smartReplies = NotificationRichContent.smartReplies(notification, ranking, replyAction),
             live = live,
-            links = NotificationRichContent.links(notification)
+            links = NotificationRichContent.links(notification),
+            chatId = chat?.id,
+            chatTitle = chat?.title,
+            messages = chat?.messages,
+            chatRoute = chat?.route
         )
         send(payload.toEnvelope(senderId = deviceId()))
     }
@@ -350,6 +355,10 @@ class NotificationListenerImpl : NotificationListenerService() {
         }
         val target = replyTargets[reply.notificationId] ?: run {
             Log.w(TAG, "No cached reply target for notification ${reply.notificationId}; can't deliver reply")
+            result(false)
+            return
+        }
+        if (!payload.matchesPosting(target.postedAt)) {
             result(false)
             return
         }

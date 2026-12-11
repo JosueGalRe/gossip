@@ -29,6 +29,48 @@ private const val MAX_SMART_REPLIES = NotificationPostedPayload.MAX_SMART_REPLIE
  */
 object NotificationRichContent {
 
+    data class Chat(val id: String?, val title: String?, val messages: List<NotificationMessage>, val route: String?)
+
+    @Suppress("DEPRECATION")
+    fun chat(notification: Notification, app: String, tag: String?): Chat? = runCatching {
+        val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)
+        if (style == null && notification.category != Notification.CATEGORY_MESSAGE) return null
+        val extras = notification.extras
+        val messages = style?.messages.orEmpty().takeLast(20).mapNotNull { message ->
+            val text = message.text?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            if (OneTimeCode.detect("", text) != null) return@mapNotNull null
+            NotificationMessage(message.timestamp, message.person?.name?.toString()?.take(128), text.take(2000), message.person == null)
+        }
+        val shortcut = notification.shortcutId?.takeIf { it.isNotBlank() && it.length <= 256 }
+        fun field(key: String) = extras.get(key)?.toString()?.takeIf { it.length in 1..64 }
+        val route = when (app) {
+            "com.Slack" -> route(app, field("team_id") ?: field("teamId"), field("channel_id") ?: field("channelId"), shortcut, tag)
+            "com.discord" -> route(app, field("guild_id") ?: field("guildId"), field("channel_id") ?: field("channelId"), shortcut, tag)
+            "org.telegram.messenger", "org.telegram.messenger.web" -> {
+                if (style == null || style.isGroupConversation || style.conversationTitle != null) null
+                else {
+                    val people = extras.getParcelableArrayList<android.app.Person>(Notification.EXTRA_PEOPLE_LIST)
+                    val uri = (people.orEmpty().mapNotNull { it.uri } + extras.getStringArray(Notification.EXTRA_PEOPLE).orEmpty())
+                        .distinct().singleOrNull()
+                    uri?.takeIf { it.matches(Regex("tel:\\+[1-9][0-9]{6,14}")) }?.removePrefix("tel:")
+                }
+            }
+            else -> null
+        }
+        Chat(shortcut ?: route, style?.conversationTitle?.toString()?.take(160), messages, route)
+    }.getOrNull()
+
+    // Never derive the destination from a message's text, sender name or embedded links.
+    fun route(app: String, scope: String?, channel: String?, shortcut: String?, tag: String?): String? {
+        val pattern = when (app) {
+            "com.Slack" -> Regex("(T[A-Z0-9]{8,16})[:/_-]([CDG][A-Z0-9]{8,16})")
+            "com.discord" -> Regex("(@me|[1-9][0-9]{15,19})[:/_-]([1-9][0-9]{15,19})")
+            else -> return null
+        }
+        return listOfNotNull("$scope/$channel", shortcut, tag).mapNotNull { pattern.matchEntire(it) }
+            .map { "${it.groupValues[1]}/${it.groupValues[2]}" }.distinct().singleOrNull()
+    }
+
     /** The last message's sender photo (MessagingStyle), else the large icon most apps set to the contact's photo. */
     fun avatarBase64(context: Context, notification: Notification): String? {
         val style = runCatching { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification) }.getOrNull()

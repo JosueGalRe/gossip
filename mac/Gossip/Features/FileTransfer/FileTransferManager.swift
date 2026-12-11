@@ -125,7 +125,7 @@ final class FileTransferManager {
     func peerConnected(_ peerId: String) { queue.async { [self] in reoffer(onlyPeer: peerId) } }
 
     /// Offers a file; returns the transfer id.
-    func sendFile(to peerId: String, url: URL) throws -> String {
+    func sendFile(to peerId: String, url: URL, expectedHash: String? = nil) throws -> String {
         let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
         let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
         guard size <= FileTransferRules.maxFileBytes else { throw NSError(domain: "FileTransfer", code: 1, userInfo: [NSLocalizedDescriptionKey: "Files over 2 GiB cannot be sent."]) }
@@ -134,6 +134,9 @@ final class FileTransferManager {
         defer { try? reader.close() }
         while let data = try reader.read(upToCount: 1 << 20), !data.isEmpty { hasher.update(data: data) }
         let sha = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        if let expectedHash, sha != expectedHash {
+            throw NSError(domain: "FileTransfer", code: 2, userInfo: [NSLocalizedDescriptionKey: "The file changed. Drop it again."])
+        }
         let t = Outgoing(id: UUID().uuidString, peerId: peerId, url: url, name: url.lastPathComponent, size: size, sha256: sha)
         queue.async { [self] in
             outgoing[t.id] = t
@@ -141,6 +144,21 @@ final class FileTransferManager {
             changed(t)
         }
         return t.id
+    }
+
+    /// Reuse the original destination and bytes. Never take a replacement path from the client.
+    func retry(_ transferId: String, to peerId: String, onFailure: @escaping (String) -> Void) {
+        queue.async { [self] in
+            guard let t = outgoing[transferId], t.peerId == peerId, ["failed", "cancelled", "rejected"].contains(t.state) else {
+                onFailure("Transfer unavailable. Drop the file again.")
+                return
+            }
+            outgoing[transferId] = nil
+            DispatchQueue.global(qos: .userInitiated).async { [self] in
+                do { _ = try sendFile(to: peerId, url: t.url, expectedHash: t.sha256) }
+                catch { onFailure(error.localizedDescription) }
+            }
+        }
     }
 
     func cancel(_ transferId: String) {

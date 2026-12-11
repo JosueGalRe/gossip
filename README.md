@@ -62,6 +62,11 @@ cd android
 - Run the fork on the Mac and on the phone. Mixing it with upstream builds isn't tested.
 - For the notch, install [Droppy](https://getdroppy.app) and then [the droplet](https://github.com/JosueGalRe/gossip-droplet#install).
 
+Droppy bridge v2 adds clipboard pinning and deletion, file retries, screen sharing indicators and send results.
+Update both apps for notification replies: Android sends `notification.reply_result` only to the requesting device,
+with the original `attemptId` and `ok` indicating whether the reply was handed to the source app. A missing result
+is not a refusal; check the phone before resending.
+
 ## Features
 
 | | Feature | What it does |

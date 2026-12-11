@@ -108,7 +108,7 @@ class NotificationListenerImpl : NotificationListenerService() {
         publishActive()
     }
 
-    private val replyEnvelopeHandler = EnvelopeHandler { envelope -> handleReply(envelope.payload) }
+    private val replyEnvelopeHandler = EnvelopeHandler { envelope -> handleReply(envelope) }
     private val dismissEnvelopeHandler = EnvelopeHandler { envelope -> handleDismiss(envelope.payload) }
     private val actionEnvelopeHandler = EnvelopeHandler { envelope -> handleAction(envelope.payload) }
     private val snoozeEnvelopeHandler = EnvelopeHandler { envelope -> handleSnooze(envelope.payload) }
@@ -328,7 +328,8 @@ class NotificationListenerImpl : NotificationListenerService() {
 
     // MARK: - notification.reply (mac -> android)
 
-    private fun handleReply(payload: JsonObject) {
+    private fun handleReply(envelope: Envelope) {
+        val payload = envelope.payload
         // `null`: a duplicate attempt, or a reply without the required `attemptId` (nothing to de-duplicate on).
         val reply = try {
             replyGuard.accept(payload.toString())
@@ -339,8 +340,17 @@ class NotificationListenerImpl : NotificationListenerService() {
             Log.i(TAG, "Dropping a duplicate or malformed notification.reply")
             return
         }
+        val attempt = (payload["attemptId"] as? JsonPrimitive)?.contentOrNull ?: return
+        // This acknowledges dispatch to the app, not delivery to the recipient.
+        fun result(ok: Boolean) {
+            send(Envelope(
+                type = "notification.reply_result", senderId = deviceId(), recipientId = envelope.senderId,
+                payload = JsonObject(mapOf("attemptId" to JsonPrimitive(attempt), "ok" to JsonPrimitive(ok)))
+            ))
+        }
         val target = replyTargets[reply.notificationId] ?: run {
             Log.w(TAG, "No cached reply target for notification ${reply.notificationId}; can't deliver reply")
+            result(false)
             return
         }
         try {
@@ -353,7 +363,10 @@ class NotificationListenerImpl : NotificationListenerService() {
             target.pendingIntent.send(applicationContext, 0, fillInIntent)
         } catch (e: PendingIntent.CanceledException) {
             Log.w(TAG, "Reply PendingIntent was canceled for notification ${reply.notificationId}", e)
+            result(false)
+            return
         }
+        result(true)
     }
 
     // MARK: - Helpers

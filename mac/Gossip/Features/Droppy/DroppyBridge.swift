@@ -23,6 +23,9 @@ import Security
 /// - `clipboard.history`: what peers copied, from `ClipboardHistoryStore` (`enabled`, `entries`: `id`, `text` cut to 500
 ///   characters, `date`, `pinned`; pinned first, then newest), on connect and on every change.
 /// - `messages.contacts` (`requestId`, `contacts`: `name`, `number`, `phoneId`) answering a `messages.contacts` query.
+/// - `send.result` (`deviceId`, `requestId`, `ok`: true, false or null if unconfirmed) for `reply` and `messages.send`.
+/// - `state` includes `bridgeVersion` 2: clipboard.pin (`id`, `pinned`), clipboard.remove (`id`), file.retry
+///   (`deviceId`, `transferId`), optional UUID `requestId` on sends and `sharing` for preview privacy.
 /// - `hotspot.result` (`deviceId`, `ok`) after a `hotspot` request; `error` (`message`) when a mirror or app window fails.
 ///
 /// Client → server: `reply` / `dismiss` (`deviceId`, `id`), `action` (`deviceId`, `id`, `index`), `ring` (`deviceId`),
@@ -87,6 +90,8 @@ final class DroppyBridge {
     private var listenFD: Int32 = -1
     private var acceptSource: DispatchSourceRead?
     private var clients: [Int32: Client] = [:]
+    private var sharingObserver: AnyCancellable?
+    private var sharing = false
     private var cancellables = Set<AnyCancellable>()
     /// Notifications each phone is still showing, by device id then Android id.
     private var active: [String: [String: NotificationPostedPayload]] = [:]
@@ -138,6 +143,15 @@ final class DroppyBridge {
         transport.router.register(prefix: "notification.removed") { [weak self] envelope in
             DispatchQueue.main.async { self?.handleRemoved(envelope) }
         }
+        transport.router.register(prefix: "notification.reply_result") { [weak self] envelope in
+            guard envelope.type == "notification.reply_result",
+                  let id = envelope.payload["attemptId"]?.stringValue, UUID(uuidString: id) != nil,
+                  let ok = envelope.payload["ok"]?.boolValue else { return }
+            DispatchQueue.main.async { self?.sendResult(id, deviceId: envelope.senderId, ok: ok) }
+        }
+        messages.sendResults.sink { [weak self] result in
+            self?.sendResult(result.attempt, deviceId: result.phoneId, ok: result.ok)
+        }.store(in: &cancellables)
         transport.addOnStateChanged { [weak self] change in
             guard let self else { return }
             if change.slot == "notification.active" {
@@ -359,7 +373,11 @@ final class DroppyBridge {
             messagesOpen = false
             messages.close()
         }
-        if clients.isEmpty { appsDeviceId = nil }
+        if clients.isEmpty {
+            appsDeviceId = nil
+            sharingObserver = nil
+            sharing = false
+        }
     }
 
     private func send(_ message: [String: Any], to client: Client) {
@@ -400,6 +418,49 @@ final class DroppyBridge {
 
     // MARK: - Commands
 
+    /// macOS has no universal capture flag. Match mirroring and active sharing controls,
+    /// never the mere presence of a meeting app. No screen pixels or titles leave the Mac.
+    static func sharingIndicator(owner: String, title: String) -> Bool {
+        if owner == "Control Center" || owner == "ControlCenter" {
+            return title.contains("AudioVideoModule") || title.contains("ScreenSharing")
+        }
+        return ["is sharing your screen", "you are screen sharing", "stop sharing", "sharing your entire screen",
+                "está compartiendo tu pantalla", "dejar de compartir"].contains { title.localizedCaseInsensitiveContains($0) }
+    }
+
+    private static func screenShared() -> Bool {
+        if CGDisplayIsInMirrorSet(CGMainDisplayID()) != 0 { return true }
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        return windows?.contains {
+            guard let owner = $0[kCGWindowOwnerName as String] as? String,
+                  let title = $0[kCGWindowName as String] as? String else { return false }
+            return sharingIndicator(owner: owner, title: title)
+        } == true
+    }
+
+    private func observeSharing(_ enabled: Bool) {
+        guard enabled else {
+            sharingObserver = nil
+            sharing = false
+            broadcastState()
+            return
+        }
+        guard sharingObserver == nil else { return }
+        sharingObserver = Timer.publish(every: 2, tolerance: 0.3, on: .main, in: .common)
+            .autoconnect().prepend(Date())
+            .receive(on: DispatchQueue(label: "dev.vmd1.gossip.sharing", qos: .utility))
+            .map { _ in Self.screenShared() }.removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] shared in
+                self?.sharing = shared
+                self?.broadcastState()
+            }
+    }
+
+    private func sendResult(_ id: String, deviceId: String, ok: Bool?) {
+        broadcast(["type": "send.result", "requestId": id, "deviceId": deviceId, "ok": ok.map { $0 as Any } ?? NSNull()])
+    }
+
     private func handleCommand(_ data: Data) {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = object["type"] as? String else { return }
@@ -410,10 +471,16 @@ final class DroppyBridge {
         let isTrusted = { (deviceId: String) in self.trusted.devices.contains { $0.deviceId == deviceId } }
 
         switch type {
+        case "privacy.observe":
+            guard let enabled = object["enabled"] as? Bool else { return }
+            observeSharing(enabled)
         case "reply":
             guard let deviceId = string("deviceId", 200), isTrusted(deviceId), let id = string("id", 1000),
                   let text = string("text", 4000) else { return }
-            notifications.sendReply(id: id, text: text, to: deviceId)
+            let attempt = string("requestId", 36).flatMap(UUID.init(uuidString:)) ?? UUID()
+            if !notifications.sendReply(id: id, text: text, to: deviceId, attemptId: attempt.uuidString) {
+                sendResult(attempt.uuidString, deviceId: deviceId, ok: false)
+            }
         case "dismiss":
             guard let deviceId = string("deviceId", 200), isTrusted(deviceId), let id = string("id", 1000) else { return }
             notifications.sendDismiss(id: id, to: deviceId)
@@ -511,10 +578,22 @@ final class DroppyBridge {
         case "file.cancel":
             guard let id = string("transferId", 100) else { return }
             fileTransfer.cancel(id)
+        case "file.retry":
+            guard let id = string("transferId", 64), let deviceId = string("deviceId", 200), isTrusted(deviceId) else { return }
+            fileTransfer.manager.retry(id, to: deviceId) { [weak self] reason in
+                DispatchQueue.main.async { self?.broadcast(["type": "error", "message": reason]) }
+            }
         case "messages.send":
             guard let phoneId = string("phoneId", 200), isTrusted(phoneId), let address = string("address", 64),
                   let body = string("body", 2000) else { return }
-            messages.send(body: body, to: address, via: phoneId)
+            let attempt = string("requestId", 36).flatMap(UUID.init(uuidString:)) ?? UUID()
+            guard FeatureSettings.shared.isEnabled(.messages) else {
+                sendResult(attempt.uuidString, deviceId: phoneId, ok: false)
+                return
+            }
+            let thread = messages.thread(forAddress: address, phoneId: phoneId)
+            if messages.openThreadId != thread?.id { messages.openThread(thread?.id) }
+            messages.send(body: body, to: address, via: phoneId, attempt: attempt.uuidString)
         case "apps":
             // What Gossip already has right away, then the phone's fresh list and any new icons.
             guard let deviceId = string("deviceId", 200), isTrusted(deviceId), let transport else { return }
@@ -541,11 +620,19 @@ final class DroppyBridge {
             hotspot.request(deviceId, enable: enabled) { [weak self] ok in
                 self?.broadcast(["type": "hotspot.result", "deviceId": deviceId, "ok": ok])
             }
-        case "clipboard.copy":
+        case "clipboard.copy", "clipboard.pin", "clipboard.remove":
             // Only what the client was shown: a peer's copy, by id, so the whole text and not the 500-character preview.
             guard let id = string("id", 64).flatMap(UUID.init(uuidString:)),
                   let entry = ClipboardHistoryStore.shared.entries.first(where: { $0.id == id && $0.remote && !$0.isImage }) else { return }
-            clipboard.copyFromHistory(entry.text)
+            if type == "clipboard.remove" {
+                ClipboardHistoryStore.shared.remove(id)
+            } else if type == "clipboard.pin" {
+                guard let pinned = object["pinned"] as? Bool, pinned != entry.pinned else { return }
+                ClipboardHistoryStore.shared.togglePin(id)
+            } else {
+                clipboard.copyFromHistory(entry.text)
+                broadcast(["type": "clipboard.copied", "id": id.uuidString])
+            }
         default:
             break
         }
@@ -809,6 +896,7 @@ final class DroppyBridge {
             }
             return entry
         }
-        return ["type": "state", "devices": devices, "ringing": Array(ring.ringingPeers)]
+        return ["type": "state", "devices": devices, "ringing": Array(ring.ringingPeers),
+                "bridgeVersion": 2, "sharing": sharing]
     }
 }

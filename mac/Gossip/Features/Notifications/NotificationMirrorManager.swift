@@ -334,11 +334,12 @@ final class NotificationMirrorManager: NSObject, ObservableObject {
     /// Targeted at the specific device that posted the original notification — not
     /// broadcast — since with more than one Android device in the mesh, a reply must
     /// only be delivered to whichever one actually owns that notification/conversation.
-    func sendReply(id: String, text: String, to sourceDeviceId: String) {
-        guard let transportManager else { return }
+    @discardableResult
+    func sendReply(id: String, text: String, to sourceDeviceId: String, attemptId: String = UUID().uuidString) -> Bool {
+        guard let transportManager else { return false }
         do {
             // The payload shape (and the per-attempt id the receiver de-duplicates on) is the core's.
-            let payloadData = Data(GossipCoreKit.notificationReplyPayload(notificationId: id, text: text, attemptId: UUID().uuidString).utf8)
+            let payloadData = Data(GossipCoreKit.notificationReplyPayload(notificationId: id, text: text, attemptId: attemptId).utf8)
             let payloadJSON = try JSONDecoder().decode(JSONValue.self, from: payloadData)
             let envelope = Envelope(
                 type: "notification.reply",
@@ -347,8 +348,10 @@ final class NotificationMirrorManager: NSObject, ObservableObject {
                 payload: payloadJSON
             )
             try transportManager.send(envelope: envelope)
+            return true
         } catch {
             gossipError("Gossip: failed to send notification.reply: \(error)")
+            return false
         }
     }
 

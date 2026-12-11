@@ -14,6 +14,13 @@ final class ClipboardHistoryStoreTests: XCTestCase {
         XCTAssertTrue(store.isEnabled)
     }
 
+    func testSharingIndicatorsRequireActiveSharing() {
+        XCTAssertFalse(DroppyBridge.sharingIndicator(owner: "zoom.us", title: "Zoom Meeting"))
+        XCTAssertTrue(DroppyBridge.sharingIndicator(owner: "zoom.us", title: "You are screen sharing"))
+        XCTAssertTrue(DroppyBridge.sharingIndicator(owner: "Control Center", title: "AudioVideoModule"))
+        XCTAssertFalse(DroppyBridge.sharingIndicator(owner: "Editor", title: "AudioVideoModule"))
+    }
+
     func testDisabledStoreRecordsNothing() {
         let store = makeStore(enabled: false)
         store.record("hello", remote: false)

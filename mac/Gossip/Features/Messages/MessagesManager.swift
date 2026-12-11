@@ -84,6 +84,8 @@ final class MessagesManager: ObservableObject {
     private var threadsRequests: [String: String] = [:]   // phoneId -> latest requestId
     private var historyRequest: (phoneId: String, requestId: String)?
     private var pending: [String: PendingSend] = [:]
+    /// nil means the phone never confirmed; sending again could duplicate a text.
+    let sendResults = PassthroughSubject<(attempt: String, phoneId: String, ok: Bool?), Never>()
     private var retryTimer: Timer?
     /// Set after sending to a new number from the composer, so the conversation opens once the phone lists it.
     private var openAddressWhenListed: String?
@@ -230,9 +232,9 @@ final class MessagesManager: ObservableObject {
     }
 
     /// Sends `body` to `address` through `phoneId`. Shows it in the conversation right away, marked sending until the phone confirms.
-    func send(body: String, to address: String, via phoneId: String) {
+    func send(body: String, to address: String, via phoneId: String, attempt: String = UUID().uuidString) {
         guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        let attempt = UUID().uuidString
+        guard pending[attempt] == nil else { return }
         let messageId = "local-\(attempt)"
         messages.append(ChatMessage(id: messageId, date: Date(), outgoing: true, body: body, sending: true))
         if openThreadId == nil { openAddressWhenListed = address }
@@ -251,6 +253,7 @@ final class MessagesManager: ObservableObject {
             if p.tries >= 4 {
                 markMessage(p.messageId) { $0.sending = false; $0.failed = true }
                 pending[attempt] = nil
+                sendResults.send((attempt, p.to, nil))
             } else {
                 pending[attempt]?.tries += 1
                 pending[attempt]?.lastSent = Date()
@@ -331,9 +334,11 @@ final class MessagesManager: ObservableObject {
                 contactsCache.save(.init(digest: digest, contacts: complete), for: phoneId)
             }
         case "messages.send_result":
-            guard let attempt = envelope.payload["attemptId"]?.stringValue, let p = pending[attempt] else { return } // duplicate result: nothing to do
+            guard let attempt = envelope.payload["attemptId"]?.stringValue, let p = pending[attempt], p.to == phoneId,
+                  let ok = envelope.payload["ok"]?.boolValue else { return }
             pending[attempt] = nil
-            if envelope.payload["ok"]?.boolValue == true {
+            sendResults.send((attempt, phoneId, ok))
+            if ok {
                 markMessage(p.messageId) { $0.sending = false }
                 refreshThreads()
             } else {

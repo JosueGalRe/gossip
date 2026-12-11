@@ -73,6 +73,23 @@ final class FileTransferManagerTests: XCTestCase {
         XCTAssertEqual(b.read { b.saved[0].1.count }, 0)
     }
 
+    func testRetryRefusesChangedContents() throws {
+        let (a, b) = pair(autoAccept: false)
+        let url = try randomFile(16)
+        let id = try a.manager.sendFile(to: "b", url: url)
+        wait("offer") { b.read { !b.offers.isEmpty } }
+        b.manager.respond(id, accept: false)
+        wait("rejected") { a.read { a.changes.contains { $0.state == "rejected" } } }
+        try Data("other content".utf8).write(to: url)
+        let failed = expectation(description: "changed file refused")
+        a.manager.retry(id, to: "b") { message in
+            XCTAssertTrue(message.contains("changed"))
+            failed.fulfill()
+        }
+        wait(for: [failed], timeout: 3)
+        XCTAssertEqual(b.read { b.offers.count }, 1)
+    }
+
     func testDecliningRejectsAndSavesNothing() throws {
         let (a, b) = pair(autoAccept: false)
         _ = try a.manager.sendFile(to: "b", url: try randomFile(2048))

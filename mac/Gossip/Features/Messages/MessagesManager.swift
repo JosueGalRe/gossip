@@ -25,6 +25,7 @@ struct ChatMessage: Identifiable, Equatable, Codable {
     let body: String
     var failed = false
     var sending = false
+    var unconfirmed: Bool?
 }
 
 /// Pure decoding of the phone's `messages.*` payloads, separate from the manager so it can be tested.
@@ -251,7 +252,7 @@ final class MessagesManager: ObservableObject {
     private func retryPending() {
         for (attempt, p) in pending where Date().timeIntervalSince(p.lastSent) > 4 {
             if p.tries >= 4 {
-                markMessage(p.messageId) { $0.sending = false; $0.failed = true }
+                markMessage(p.messageId) { $0.sending = false; $0.failed = true; $0.unconfirmed = true }
                 pending[attempt] = nil
                 sendResults.send((attempt, p.to, nil))
             } else {

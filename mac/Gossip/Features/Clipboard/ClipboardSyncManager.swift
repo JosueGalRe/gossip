@@ -60,16 +60,18 @@ final class ClipboardSyncManager: ObservableObject {
         }
     }
 
-    func copyFromHistory(_ text: String) {
+    @discardableResult
+    func copyFromHistory(_ text: String) -> Bool {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+        guard pasteboard.setString(text, forType: .string) else { return false }
         lastChangeCount = pasteboard.changeCount
         ClipboardHistoryStore.shared.record(text, remote: false)
         if FeatureSettings.shared.isEnabled(.clipboard),
            let value = guardLogic.outgoingText(me: identity.deviceId, text: text, sensitive: false) {
             transportManager.setState(slot: GossipCoreKit.clipboardTextSlot(), valueJSON: value)
         }
+        return true
     }
 
     // MARK: - Lifecycle

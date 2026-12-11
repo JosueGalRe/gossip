@@ -302,7 +302,8 @@ struct MessagesView: View {
             VStack(alignment: m.outgoing ? .trailing : .leading, spacing: 2) {
                 bubble(m, tail: endsRun)
                 if m.failed {
-                    Text("Not Delivered").font(.system(size: 10)).foregroundStyle(MessagesStyle.failed)
+                    Text(m.unconfirmed == true ? "Send not confirmed" : "Not sent")
+                        .font(.system(size: 10)).foregroundStyle(MessagesStyle.failed)
                 } else if m.sending {
                     Text("Sending…").font(.system(size: 10)).foregroundStyle(.secondary)
                 }

@@ -58,6 +58,7 @@ final class DroppyBridge {
         let fd: Int32
         let writeQueue: DispatchQueue
         var readSource: DispatchSourceRead?
+        var observesSharing = false
         var buffer = Data()
 
         init(fd: Int32) {
@@ -91,7 +92,8 @@ final class DroppyBridge {
     private var acceptSource: DispatchSourceRead?
     private var clients: [Int32: Client] = [:]
     private var sharingObserver: AnyCancellable?
-    private var sharing = false
+    // Redact the initial replay until the first sharing check finishes.
+    private var sharing = true
     private var cancellables = Set<AnyCancellable>()
     /// Notifications each phone is still showing, by device id then Android id.
     private var active: [String: [String: NotificationPostedPayload]] = [:]
@@ -359,7 +361,7 @@ final class DroppyBridge {
         while let newline = client.buffer.firstIndex(of: 0x0A) {
             let line = client.buffer[client.buffer.startIndex..<newline]
             client.buffer.removeSubrange(client.buffer.startIndex...newline)
-            handleCommand(Data(line))
+            handleCommand(Data(line), from: client)
         }
         if client.buffer.count > Self.maxCommandBytes { drop(client) }
     }
@@ -373,11 +375,8 @@ final class DroppyBridge {
             messagesOpen = false
             messages.close()
         }
-        if clients.isEmpty {
-            appsDeviceId = nil
-            sharingObserver = nil
-            sharing = false
-        }
+        if clients.isEmpty { appsDeviceId = nil }
+        if client.observesSharing { updateSharingObserver() }
     }
 
     private func send(_ message: [String: Any], to client: Client) {
@@ -438,11 +437,10 @@ final class DroppyBridge {
         } == true
     }
 
-    private func observeSharing(_ enabled: Bool) {
-        guard enabled else {
+    private func updateSharingObserver() {
+        guard clients.values.contains(where: \.observesSharing) else {
             sharingObserver = nil
-            sharing = false
-            broadcastState()
+            sharing = true
             return
         }
         guard sharingObserver == nil else { return }
@@ -461,7 +459,7 @@ final class DroppyBridge {
         broadcast(["type": "send.result", "requestId": id, "deviceId": deviceId, "ok": ok.map { $0 as Any } ?? NSNull()])
     }
 
-    private func handleCommand(_ data: Data) {
+    private func handleCommand(_ data: Data, from client: Client) {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = object["type"] as? String else { return }
         let string = { (key: String, limit: Int) -> String? in
@@ -473,7 +471,8 @@ final class DroppyBridge {
         switch type {
         case "privacy.observe":
             guard let enabled = object["enabled"] as? Bool else { return }
-            observeSharing(enabled)
+            client.observesSharing = enabled
+            updateSharingObserver()
         case "reply":
             guard let deviceId = string("deviceId", 200), isTrusted(deviceId), let id = string("id", 1000),
                   let text = string("text", 4000) else { return }
@@ -587,7 +586,8 @@ final class DroppyBridge {
             guard let phoneId = string("phoneId", 200), isTrusted(phoneId), let address = string("address", 64),
                   let body = string("body", 2000) else { return }
             let attempt = string("requestId", 36).flatMap(UUID.init(uuidString:)) ?? UUID()
-            guard FeatureSettings.shared.isEnabled(.messages) else {
+            guard FeatureSettings.shared.isEnabled(.messages), body.utf16.count <= 1600,
+                  !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 sendResult(attempt.uuidString, deviceId: phoneId, ok: false)
                 return
             }
@@ -629,9 +629,10 @@ final class DroppyBridge {
             } else if type == "clipboard.pin" {
                 guard let pinned = object["pinned"] as? Bool, pinned != entry.pinned else { return }
                 ClipboardHistoryStore.shared.togglePin(id)
+            } else if clipboard.copyFromHistory(entry.text) {
+                send(["type": "clipboard.copied", "id": id.uuidString], to: client)
             } else {
-                clipboard.copyFromHistory(entry.text)
-                broadcast(["type": "clipboard.copied", "id": id.uuidString])
+                send(["type": "error", "message": "Couldn't copy to the Mac clipboard."], to: client)
             }
         default:
             break
@@ -779,6 +780,7 @@ final class DroppyBridge {
                 "body": message.body,
                 "sending": message.sending,
                 "failed": message.failed,
+                "unconfirmed": message.unconfirmed == true,
             ]
         }
         broadcast(["type": "messages.history", "threadId": threadId, "messages": items])

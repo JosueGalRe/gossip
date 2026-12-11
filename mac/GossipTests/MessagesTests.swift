@@ -2,6 +2,47 @@ import XCTest
 @testable import Gossip
 
 final class MessagesTests: XCTestCase {
+    func testDroppyDoesNotChangeTheWindowRecipient() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = TrustedDevicesStore(fileURL: root.appendingPathComponent("devices.json"))
+        store.addDevice(deviceId: "phone", publicKeyBase64: "k", deviceName: "Pixel", deviceType: .androidPhone)
+        let cache = MessagesCache(root: root)
+        cache.saveThreads(["1", "2"].map {
+            MessageThread(id: "phone|\($0)", phoneId: "phone", phoneName: "Pixel", remoteId: $0, address: "+1555\($0)",
+                          name: nil, snippet: "", date: Date(), outgoing: false, unread: 0)
+        }, for: "phone")
+        let manager = MessagesManager(transport: TransportManager(trustedDevices: store), devices: store, messagesCache: cache)
+        manager.open()
+        manager.openThread("phone|1")
+        let window = try XCTUnwrap(manager.historyRequests["phone|1"])
+        manager.open(.droppy)
+        manager.openThread("phone|2", in: .droppy)
+        let droppy = try XCTUnwrap(manager.historyRequests["phone|2"])
+        func reply(_ request: String, thread: String, body: String) {
+            manager.handle(Envelope(type: "messages.history", senderId: "phone", payload: .object([
+                "requestId": .string(request), "threadId": .string(thread),
+                "messages": .array([.object(["id": .string("m"), "body": .string(body), "date": .number(1)])])
+            ])))
+        }
+        reply(droppy, thread: "2", body: "Island")
+        reply(window, thread: "1", body: "Window")
+        reply(droppy, thread: "2", body: "Duplicate")
+        XCTAssertEqual(manager.messages.first?.body, "Window")
+        XCTAssertEqual(manager.conversations[.droppy]?.messages.first?.body, "Island")
+        manager.close(.droppy)
+        XCTAssertEqual(manager.openThread?.address, "+15551")
+        XCTAssertTrue(manager.isOpen)
+        manager.open(.droppy)
+        manager.startComposing()
+        manager.close()
+        XCTAssertEqual(manager.conversations[.droppy]?.threadId, "phone|2")
+        XCTAssertTrue(manager.isOpen)
+        manager.close(.droppy)
+        XCTAssertFalse(manager.isOpen)
+    }
+
     func testDecodesThreadsAndSkipsMalformed() {
         let payload: JSONValue = .object(["threads": .array([
             .object(["id": .string("1"), "address": .string("+1555"), "name": .string("Ann"), "snippet": .string("hi"),

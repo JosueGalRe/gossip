@@ -59,6 +59,7 @@ final class DroppyBridge {
         let writeQueue: DispatchQueue
         var readSource: DispatchSourceRead?
         var observesSharing = false
+        var messagesOpen = false
         var buffer = Data()
 
         init(fd: Int32) {
@@ -101,7 +102,7 @@ final class DroppyBridge {
     private var nowPlaying: [String: NowPlayingState] = [:]
     private var sentArtwork: [String: Data] = [:]
     /// Whether the droplet has Messages open, so `MessagesManager` keeps refreshing on its behalf.
-    private var messagesOpen = false
+    private var messagesOpen: Bool { clients.values.contains(where: \.messagesOpen) }
     /// The phone whose app list the client is looking at (the droplet's settings), `nil` when none is.
     private var appsDeviceId: String?
     /// Each peer's Do Not Disturb, from its `dnd.state` slot.
@@ -249,9 +250,11 @@ final class DroppyBridge {
         .sink { [weak self] in self?.broadcastApps() }
         .store(in: &cancellables)
 
-        Publishers.CombineLatest(messages.$messages, messages.$openThreadId)
+        messages.$conversations
+            .map { $0[.droppy] }
+            .removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _, _ in self?.broadcastHistory() }
+            .sink { [weak self] _ in self?.broadcastHistory() }
             .store(in: &cancellables)
     }
 
@@ -371,10 +374,7 @@ final class DroppyBridge {
         clientCountLock.withLock { clientCount = clients.count }
         updateNowPlaying()
         client.readSource?.cancel()
-        if clients.isEmpty, messagesOpen {
-            messagesOpen = false
-            messages.close()
-        }
+        if client.messagesOpen, !messagesOpen { messages.close(.droppy) }
         if clients.isEmpty { appsDeviceId = nil }
         if client.observesSharing { updateSharingObserver() }
     }
@@ -520,15 +520,17 @@ final class DroppyBridge {
                                                     recipientId: deviceId,
                                                     payload: .object(["id": .string(id), "durationMs": .number(Double(minutes * 60_000))])))
         case "messages.open":
-            messagesOpen = true
-            messages.open()
+            client.messagesOpen = true
+            messages.open(.droppy)
             broadcastThreads()
+            broadcastHistory()
         case "messages.close":
-            messagesOpen = false
-            messages.close()
+            client.messagesOpen = false
+            if !messagesOpen { messages.close(.droppy) }
         case "messages.thread":
             guard let threadId = string("threadId", 400), messages.threads.contains(where: { $0.id == threadId }) else { return }
-            messages.openThread(threadId)
+            if messages.conversations[.droppy]?.threadId == threadId { broadcastHistory() }
+            else { messages.openThread(threadId, in: .droppy) }
         case "messages.contacts":
             // Names for the droplet's recipient field and its AI tool, from the contacts Gossip keeps; a pure query.
             guard let requestId = string("requestId", 64), let query = string("query", 100) else { return }
@@ -592,8 +594,8 @@ final class DroppyBridge {
                 return
             }
             let thread = messages.thread(forAddress: address, phoneId: phoneId)
-            if messages.openThreadId != thread?.id { messages.openThread(thread?.id) }
-            messages.send(body: body, to: address, via: phoneId, attempt: attempt.uuidString)
+            if messages.conversations[.droppy]?.threadId != thread?.id { messages.openThread(thread?.id, in: .droppy) }
+            messages.send(body: body, to: address, via: phoneId, attempt: attempt.uuidString, from: .droppy)
         case "apps":
             // What Gossip already has right away, then the phone's fresh list and any new icons.
             guard let deviceId = string("deviceId", 200), isTrusted(deviceId), let transport else { return }
@@ -751,7 +753,7 @@ final class DroppyBridge {
     // MARK: - Messages
 
     private func broadcastThreads() {
-        guard messagesOpen, !clients.isEmpty else { return }
+        guard messagesOpen else { return }
         let threads: [[String: Any]] = messages.threads.prefix(100).map { thread in
             [
                 "id": thread.id,
@@ -764,15 +766,17 @@ final class DroppyBridge {
                 "unread": thread.unread,
             ]
         }
-        broadcast(["type": "messages.threads", "threads": threads])
         var status: [String: Any] = ["type": "messages.status", "loading": messages.loading]
         if let error = messages.error { status["error"] = error }
-        broadcast(status)
+        for client in clients.values where client.messagesOpen {
+            send(["type": "messages.threads", "threads": threads], to: client)
+            send(status, to: client)
+        }
     }
 
     private func broadcastHistory() {
-        guard messagesOpen, !clients.isEmpty, let threadId = messages.openThreadId else { return }
-        let items: [[String: Any]] = messages.messages.suffix(100).map { message in
+        guard messagesOpen, let conversation = messages.conversations[.droppy], let threadId = conversation.threadId else { return }
+        let items: [[String: Any]] = conversation.messages.suffix(100).map { message in
             [
                 "id": message.id,
                 "date": message.date.timeIntervalSince1970,
@@ -783,7 +787,9 @@ final class DroppyBridge {
                 "unconfirmed": message.unconfirmed == true,
             ]
         }
-        broadcast(["type": "messages.history", "threadId": threadId, "messages": items])
+        for client in clients.values where client.messagesOpen {
+            send(["type": "messages.history", "threadId": threadId, "messages": items], to: client)
+        }
     }
 
     // MARK: - State

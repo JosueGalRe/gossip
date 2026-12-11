@@ -70,10 +70,18 @@ enum MessagesWire {
 /// Requests are queries and safe to repeat. A send carries a per-attempt `attemptId` and is re-sent with the **same** id
 /// until the phone answers, because the phone texts at most once per id.
 final class MessagesManager: ObservableObject {
+    enum Viewer { case window, droppy }
+    struct Conversation: Equatable {
+        var threadId: String?
+        var messages: [ChatMessage] = []
+    }
+
     /// Merged across phones, newest first.
     @Published private(set) var threads: [MessageThread] = []
-    @Published private(set) var messages: [ChatMessage] = []
-    @Published private(set) var openThreadId: String?
+    // The window's composer must never change recipients when Droppy opens a conversation.
+    @Published private(set) var conversations: [Viewer: Conversation] = [:]
+    var messages: [ChatMessage] { conversations[.window]?.messages ?? [] }
+    var openThreadId: String? { conversations[.window]?.threadId }
     @Published private(set) var error: String?
     @Published private(set) var loading = false
     /// The phone a new conversation (composer) is sent through.
@@ -83,29 +91,30 @@ final class MessagesManager: ObservableObject {
     private let devices: TrustedDevicesStore
     private var byPhone: [String: [MessageThread]] = [:]
     private var threadsRequests: [String: String] = [:]   // phoneId -> latest requestId
-    private var historyRequest: (phoneId: String, requestId: String)?
+    private(set) var historyRequests: [String: String] = [:]   // phone-qualified thread id -> latest requestId
     private var pending: [String: PendingSend] = [:]
     /// nil means the phone never confirmed; sending again could duplicate a text.
     let sendResults = PassthroughSubject<(attempt: String, phoneId: String, ok: Bool?), Never>()
     private var retryTimer: Timer?
     /// Set after sending to a new number from the composer, so the conversation opens once the phone lists it.
-    private var openAddressWhenListed: String?
+    private var openAddressWhenListed: (phoneId: String, address: String)?
     /// Every paired phone's contacts (from the phone, cached on this Mac), by phone id.
     @Published private(set) var contactsByPhone: [String: [PhoneContact]] = [:]
     private let contactsCache = ContactsCache()
     /// Conversations and recent messages from the last sync, shown at once while the phone is asked again.
-    private let messagesCache = MessagesCache()
+    private let messagesCache: MessagesCache
     private var assemblers: [String: ContactsAssembler] = [:]
-    /// `true` while the Messages window is open: connection changes and a periodic tick then refresh the list.
-    private var isOpen = false
+    private var viewers: Set<Viewer> = []
+    var isOpen: Bool { !viewers.isEmpty }
     private var cancellables = Set<AnyCancellable>()
     private var refreshTimer: Timer?
 
     private struct PendingSend { let address: String; let body: String; let to: String; var tries: Int; var lastSent: Date; let messageId: String }
 
-    init(transport: TransportManager, devices: TrustedDevicesStore) {
+    init(transport: TransportManager, devices: TrustedDevicesStore, messagesCache: MessagesCache = MessagesCache()) {
         self.transport = transport
         self.devices = devices
+        self.messagesCache = messagesCache
         // Contacts from the last sync are available immediately.
         for phone in devices.devices where phone.deviceType == .androidPhone {
             if let stored = contactsCache.load(phone.deviceId) { contactsByPhone[phone.deviceId] = stored.contacts }
@@ -146,15 +155,17 @@ final class MessagesManager: ObservableObject {
     var openThread: MessageThread? { threads.first { $0.id == openThreadId } }
 
     /// Loads the conversation list from every connected phone.
-    func open() {
-        isOpen = true
+    func open(_ viewer: Viewer = .window) {
+        guard viewers.insert(viewer).inserted else { return }
         // Self-healing: a reply or connection change can be missed, so the list is also re-requested every 15 s while open
         // (a repeat request just gets a fresh answer).
         refreshTimer?.invalidate()
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
             if self?.isOpen == true { self?.refreshThreads() }
         }
-        if composePhoneId == nil || !phones.contains(where: { $0.deviceId == composePhoneId }) { composePhoneId = reachablePhones.first?.deviceId ?? phones.first?.deviceId }
+        if viewer == .window, !phones.contains(where: { $0.deviceId == composePhoneId }) {
+            composePhoneId = reachablePhones.first?.deviceId ?? phones.first?.deviceId
+        }
         refreshThreads()
     }
 
@@ -178,9 +189,9 @@ final class MessagesManager: ObservableObject {
         return contactsByPhone[phoneId]?.first { $0.numbers.contains { ContactMatching.normalize($0) == n } }?.name
     }
 
-    /// The Messages window closed: stop refreshing in the background.
-    func close() {
-        isOpen = false
+    func close(_ viewer: Viewer = .window) {
+        viewers.remove(viewer)
+        guard !isOpen else { return }
         refreshTimer?.invalidate(); refreshTimer = nil
     }
 
@@ -201,16 +212,16 @@ final class MessagesManager: ObservableObject {
             send("messages.threads_request", to: phone.deviceId, ["requestId": .string(id), "limit": .number(100)])
             requestContacts(from: phone.deviceId)
         }
-        if let open = openThread { loadHistory(open) }
+        let visible = Set(viewers.compactMap { conversations[$0]?.threadId })
+        for thread in threads where visible.contains(thread.id) { loadHistory(thread) }
     }
 
-    func openThread(_ id: String?) {
-        openThreadId = id
-        messages = []
-        if let t = openThread {
-            messages = messagesCache.loadMessages(t.id) // the last sync, until the phone answers
-            loadHistory(t)
-        }
+    func openThread(_ id: String?, in viewer: Viewer = .window) {
+        if viewer == .window { openAddressWhenListed = nil }
+        let thread = threads.first { $0.id == id }
+        conversations[viewer] = Conversation(threadId: id, messages: thread.map { messagesCache.loadMessages($0.id) } ?? [])
+        historyRequests = historyRequests.filter { id, _ in conversations.values.contains { $0.threadId == id } }
+        if let thread { loadHistory(thread) }
     }
 
     func showError(_ text: String) { error = text }
@@ -222,23 +233,25 @@ final class MessagesManager: ObservableObject {
     }
 
     func startComposing() {
-        openThreadId = nil
-        messages = []
+        openThread(nil)
     }
 
     private func loadHistory(_ thread: MessageThread) {
         let id = UUID().uuidString
-        historyRequest = (thread.phoneId, id)
+        historyRequests[thread.id] = id
         send("messages.history_request", to: thread.phoneId, ["requestId": .string(id), "threadId": .string(thread.remoteId), "limit": .number(100)])
     }
 
     /// Sends `body` to `address` through `phoneId`. Shows it in the conversation right away, marked sending until the phone confirms.
-    func send(body: String, to address: String, via phoneId: String, attempt: String = UUID().uuidString) {
+    func send(body: String, to address: String, via phoneId: String, attempt: String = UUID().uuidString, from viewer: Viewer = .window) {
         guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         guard pending[attempt] == nil else { return }
         let messageId = "local-\(attempt)"
-        messages.append(ChatMessage(id: messageId, date: Date(), outgoing: true, body: body, sending: true))
-        if openThreadId == nil { openAddressWhenListed = address }
+        if viewer == .window || conversations[viewer]?.threadId != nil {
+            conversations[viewer, default: Conversation()].messages.append(
+                ChatMessage(id: messageId, date: Date(), outgoing: true, body: body, sending: true))
+        }
+        if viewer == .window, openThreadId == nil { openAddressWhenListed = (phoneId, address) }
         pending[attempt] = PendingSend(address: address, body: body, to: phoneId, tries: 1, lastSent: Date(), messageId: messageId)
         transmit(attempt)
         retryTimer = retryTimer ?? Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.retryPending() }
@@ -265,11 +278,15 @@ final class MessagesManager: ObservableObject {
     }
 
     private func markMessage(_ id: String, _ change: (inout ChatMessage) -> Void) {
-        if let i = messages.firstIndex(where: { $0.id == id }) { change(&messages[i]) }
+        for (viewer, conversation) in conversations {
+            if let i = conversation.messages.firstIndex(where: { $0.id == id }) {
+                change(&conversations[viewer, default: conversation].messages[i])
+            }
+        }
     }
 
     private func stateChanged(from deviceId: String) {
-        guard byPhone[deviceId] != nil || openThreadId != nil else { return }
+        guard byPhone[deviceId] != nil || isOpen else { return }
         refreshThreads()
     }
 
@@ -284,14 +301,11 @@ final class MessagesManager: ObservableObject {
             return MessageThread(id: t.id, phoneId: t.phoneId, phoneName: t.phoneName, remoteId: t.remoteId, address: t.address,
                                  name: name, snippet: t.snippet, date: t.date, outgoing: t.outgoing, unread: t.unread)
         }.sorted { $0.date > $1.date }
-        if openThreadId == nil, let address = openAddressWhenListed {
-            let digits = { (s: String) in String(s.filter(\.isNumber).suffix(10)) }
-            if let t = threads.first(where: { digits($0.address) == digits(address) && !digits(address).isEmpty }) {
-                openAddressWhenListed = nil
-                let waiting = messages
-                openThread(t.id)
-                messages = waiting // keep the just-sent message on screen until the history arrives
-            }
+        if openThreadId == nil, let target = openAddressWhenListed,
+           let thread = thread(forAddress: target.address, phoneId: target.phoneId) {
+            let waiting = messages
+            openThread(thread.id)
+            conversations[.window]?.messages = waiting
         }
     }
 
@@ -311,14 +325,18 @@ final class MessagesManager: ObservableObject {
             }
             rebuild()
         case "messages.history":
-            guard let h = historyRequest, h.phoneId == phoneId, envelope.payload["requestId"]?.stringValue == h.requestId,
-                  envelope.payload["threadId"]?.stringValue == openThread?.remoteId else { return }
+            guard let remoteId = envelope.payload["threadId"]?.stringValue,
+                  let request = envelope.payload["requestId"]?.stringValue else { return }
+            let id = MessageThread.makeId(phoneId: phoneId, remoteId: remoteId)
+            guard historyRequests[id] == request else { return }
+            historyRequests[id] = nil
             if let reason { error = reason; return }
-            // Keep messages still waiting for the phone's confirmation at the end.
-            let waiting = messages.filter { $0.sending || $0.failed }
             let history = MessagesWire.messages(envelope.payload)
-            messages = history + waiting
-            if let open = openThread { messagesCache.saveMessages(history, for: open.id) }
+            for (viewer, conversation) in conversations where conversation.threadId == id {
+                let waiting = conversation.messages.filter { $0.sending || $0.failed }
+                conversations[viewer]?.messages = history + waiting
+            }
+            messagesCache.saveMessages(history, for: id)
         case "messages.contacts":
             guard let digest = envelope.payload["digest"]?.stringValue else { return }
             if envelope.payload["unchanged"]?.boolValue == true { return } // our copy is current

@@ -60,9 +60,20 @@ class GossipControl private constructor(private val context: Context) {
     /** A paired computer may read this phone's shared storage (read-only; it also needs All files access). */
     val phoneFiles: StateFlow<Boolean> = _phoneFiles
 
+    // Only a visible phone UI can start a location session. Never restore one after a restart.
+    val locationMac = MutableStateFlow<String?>(null)
+
+    init {
+        val trusted = dev.vmd1.gossip.crypto.TrustedDevicesStore.getInstance(context)
+        trusted.addChangeListener {
+            locationMac.value?.let { if (!trusted.isTrusted(it)) locationMac.compareAndSet(it, null) }
+        }
+    }
+
     val isPaused: Boolean get() = _status.value.paused
 
     fun pause() {
+        locationMac.value = null
         prefs.edit().putBoolean(KEY_PAUSED, true).apply()
         publish(GossipStatus(paused = true))
         context.stopService(Intent(context, SyncForegroundService::class.java))

@@ -4,6 +4,30 @@ import Darwin
 import GossipCoreKit
 import Security
 
+struct LastPhoneLocation: Codable {
+    let latitudeE6: Int
+    let longitudeE6: Int
+    let accuracy: Int
+    let timestamp: Int64
+
+    func canReplace(_ previous: SavedPhoneLocation?, now: Date = Date()) -> Bool {
+        (-90_000_000...90_000_000).contains(latitudeE6) && (-180_000_000...180_000_000).contains(longitudeE6)
+            && (1...100_000).contains(accuracy) && timestamp > (previous?.timestamp ?? 0)
+            && Double(timestamp) <= (now.timeIntervalSince1970 + 60) * 1000
+    }
+}
+
+struct SavedPhoneLocation: Codable {
+    // Forget removes the coordinates but a reconnect must not restore the same cached fix.
+    let timestamp: Int64
+    var fix: LastPhoneLocation?
+
+    init(_ fix: LastPhoneLocation) {
+        self.timestamp = fix.timestamp
+        self.fix = fix
+    }
+}
+
 /// Local API for the Droppy droplet: newline-delimited JSON over a `0600` Unix socket in Gossip's Application Support
 /// folder. Only a client signed by Droppy's team may connect, checked by audit token, because the socket carries
 /// notification content and messages and lets the client act on the phone.
@@ -13,6 +37,8 @@ import Security
 ///   over Bluetooth, whether it locks this Mac when it leaves, and `network`: `transport` and signal `level`) and the peers
 ///   this Mac is ringing, on connect and on every change.
 /// - `notification.posted` / `notification.removed` as they arrive, plus every active one on connect with `replay: true`.
+///   Chats may include `chatId`, `chatTitle`, `messages` and `opensChat`. `conversation.open` and `reply` check the
+///   notification's `postedAt` timestamp. `location.clear` forgets the selected phone's optional `state` location.
 /// - `media`: a device's now-playing state, or `nowPlaying: null` when it stopped. Artwork only when it changed; this fork's
 ///   phones add `volume`, `shuffle`, `repeat` and `queue` (`id`, `title`, `artist`, `current`, optional `art`: a 48 px
 ///   base64 JPEG).
@@ -82,6 +108,11 @@ final class DroppyBridge {
     private let clipboard: ClipboardSyncManager
     private let proximity: BLEProximityMonitor
     private let trusted: TrustedDevicesStore
+    private static let locationKey = "find.lastPhoneLocations"
+    private var locations: [String: SavedPhoneLocation] = UserDefaults.standard.data(forKey: locationKey)
+        .flatMap { try? JSONDecoder().decode([String: SavedPhoneLocation].self, from: $0) } ?? [:] {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(locations), forKey: Self.locationKey) }
+    }
     private let fileTransfer: FileTransferCoordinator
     private let phoneFiles: PhoneFilesMounts
     /// When each transfer last went out to clients, and in what state, so progress is sent a few times a second.
@@ -140,6 +171,28 @@ final class DroppyBridge {
         guard listenFD < 0, let transport else { return }
         guard openListener() else { return }
 
+        transport.router.register(prefix: "device.location") { [weak self] envelope in
+            guard envelope.type == "device.location", !envelope.broadcast,
+                  envelope.recipientId == IdentityKeyStore.shared.deviceId else { return }
+            DispatchQueue.main.async {
+                guard let self, FeatureSettings.shared.isEnabled(.findDevice),
+                      self.trusted.devices.contains(where: { $0.deviceId == envelope.senderId && $0.deviceType == .androidPhone }),
+                      let fix = try? self.notifications.decode(LastPhoneLocation.self, from: envelope.payload),
+                      fix.canReplace(self.locations[envelope.senderId]) else { return }
+                self.locations[envelope.senderId] = SavedPhoneLocation(fix)
+                self.broadcastState()
+            }
+        }
+        Publishers.CombineLatest(trusted.$devices, FeatureSettings.shared.$version)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] devices, _ in
+                guard let self else { return }
+                let phones = Set(devices.filter { $0.deviceType == .androidPhone }.map(\.deviceId))
+                for id in locations.keys where !phones.contains(id) || !FeatureSettings.shared.isEnabled(.findDevice) {
+                    locations[id] = nil
+                }
+                broadcastState()
+            }.store(in: &cancellables)
         transport.router.register(prefix: "notification.posted") { [weak self] envelope in
             DispatchQueue.main.async { self?.handlePosted(envelope) }
         }
@@ -185,11 +238,10 @@ final class DroppyBridge {
             .store(in: &cancellables)
 
         // `@Published` fires before the new value is stored, so read it on the next main-queue turn.
-        Publishers.Merge5(
+        Publishers.Merge4(
             transport.$connectedDeviceIds.map { _ in () },
             transport.$relayedDeviceIds.map { _ in () },
             battery.$batteryBySenderId.map { _ in () },
-            trusted.$devices.map { _ in () },
             ring.$ringingPeers.map { _ in () }
         )
         .receive(on: DispatchQueue.main)
@@ -500,6 +552,10 @@ final class DroppyBridge {
             guard let deviceId = string("deviceId", 200), isTrusted(deviceId), let id = string("id", 1000),
                   let index = object["index"] as? Int, (0..<10).contains(index) else { return }
             notifications.sendAction(id: id, index: index, to: deviceId)
+        case "location.clear":
+            guard let id = string("deviceId", 200), isTrusted(id) else { return }
+            locations[id]?.fix = nil
+            broadcastState()
         case "ring":
             guard let deviceId = string("deviceId", 200), isTrusted(deviceId) else { return }
             ring.toggleRing(deviceId)
@@ -916,6 +972,10 @@ final class DroppyBridge {
             if let enabled = dnd[device.deviceId] { entry["dnd"] = enabled }
             if device.deviceType == .androidPhone {
                 entry["near"] = proximity.nearbyDeviceIds.contains(device.deviceId)
+                if FeatureSettings.shared.isEnabled(.findDevice), let fix = locations[device.deviceId]?.fix {
+                    entry["location"] = ["latitudeE6": fix.latitudeE6, "longitudeE6": fix.longitudeE6,
+                                         "timestamp": fix.timestamp, "accuracy": fix.accuracy] as [String: Any]
+                }
                 // Absent while Lock on Leave is off on this Mac: the switch could do nothing then.
                 if FeatureSettings.shared.isEnabled(.lockOnLeave) { entry["lockOnLeave"] = device.lockOnLeaveEnabled }
             }

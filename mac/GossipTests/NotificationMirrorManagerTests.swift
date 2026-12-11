@@ -21,6 +21,18 @@ final class NotificationMirrorManagerTests: XCTestCase {
         XCTAssertNil(try url("other", "+15555550123"))
     }
 
+    func testLastFixCannotBeRolledBackOrPoisoned() {
+        let now = Date(timeIntervalSince1970: 1000)
+        let fix = LastPhoneLocation(latitudeE6: 0, longitudeE6: 0, accuracy: 500, timestamp: 800_000)
+        var previous = SavedPhoneLocation(fix)
+        XCTAssertTrue(fix.canReplace(nil, now: now))
+        previous.fix = nil
+        XCTAssertFalse(fix.canReplace(previous, now: now))
+        XCTAssertTrue(LastPhoneLocation(latitudeE6: 0, longitudeE6: 0, accuracy: 500, timestamp: 900_000).canReplace(previous, now: now))
+        XCTAssertFalse(LastPhoneLocation(latitudeE6: 91_000_000, longitudeE6: 0, accuracy: 1, timestamp: 900_000).canReplace(previous, now: now))
+        XCTAssertFalse(LastPhoneLocation(latitudeE6: 0, longitudeE6: 0, accuracy: 1, timestamp: 2_000_000).canReplace(previous, now: now))
+    }
+
     func makeManager() -> NotificationMirrorManager {
         NotificationMirrorManager(transportManager: TransportManager())
     }

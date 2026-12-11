@@ -1,6 +1,10 @@
 package dev.vmd1.gossip.service
 
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
+import dev.vmd1.gossip.features.find.shareLastLocation
+import dev.vmd1.gossip.features.settings.Feature
+import android.content.pm.ServiceInfo
 import androidx.core.graphics.drawable.toBitmap
 import android.app.Notification
 import android.app.NotificationChannel
@@ -331,6 +335,34 @@ class SyncForegroundService : Service() {
             send = { envelope -> serviceScope.launch { runCatching { transportManager.send(envelope) } } }
         )
         ringManager.start()
+        if (deviceType == DeviceType.ANDROID_PHONE) {
+            val control = GossipControl.getInstance(this)
+            serviceScope.launch {
+                featureSettings.disabled.collect { if (Feature.FIND_DEVICE in it) control.locationMac.value = null }
+            }
+            serviceScope.launch {
+                control.locationMac.collectLatest { mac ->
+                    if (mac == null) return@collectLatest
+                    fun allowed() = control.locationMac.value == mac && !control.isPaused &&
+                        featureSettings.isEnabled(Feature.FIND_DEVICE) && trustedDevices.getDevice(mac)?.deviceType == DeviceType.MAC &&
+                        checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    try {
+                        require(allowed() && started)
+                        sharingLocation = true
+                        enterForeground()
+                        shareLastLocation(getSystemService(android.location.LocationManager::class.java)!!, transportManager, mac, ::allowed)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        control.locationMac.value = null
+                        android.widget.Toast.makeText(this@SyncForegroundService, "Check Location, Find my device and sync.", android.widget.Toast.LENGTH_LONG).show()
+                    } finally {
+                        sharingLocation = false
+                        if (started && !control.isPaused) enterForeground()
+                    }
+                }
+            }
+        }
         // A computer opens a link or places a call here (this fork).
         handoffManager = dev.vmd1.gossip.features.handoff.HandoffManager(
             context = applicationContext,
@@ -667,8 +699,16 @@ class SyncForegroundService : Service() {
         }
     }
 
+    private var sharingLocation = false
+
+    private fun enterForeground() {
+        val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or
+            (if (sharingLocation) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
+        startForeground(NOTIFICATION_ID, buildNotification(), type)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(NOTIFICATION_ID, buildNotification())
+        enterForeground()
         val control = GossipControl.getInstance(applicationContext)
         when (intent?.action) {
             ACTION_PAUSE -> {
@@ -773,6 +813,8 @@ class SyncForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        started = false
+        GossipControl.getInstance(this).locationMac.value = null
         smsObserver?.let { runCatching { contentResolver.unregisterContentObserver(it) } }
         mediaControlBridge.stop()
         dndSyncManager.stop()
@@ -868,7 +910,7 @@ class SyncForegroundService : Service() {
     private fun buildNotification(): Notification {
         val control = GossipControl.getInstance(applicationContext)
         val status = control.status.value
-        val quiet = control.quiet.value
+        val quiet = control.quiet.value && !sharingLocation
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, dev.vmd1.gossip.ui.MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
@@ -884,7 +926,7 @@ class SyncForegroundService : Service() {
                     else -> name
                 }
             )
-            .setContentText(if (name == null) getString(R.string.sync_notification_text) else status.summary)
+            .setContentText(if (sharingLocation) "Sharing last location · Pause to stop" else if (name == null) getString(R.string.sync_notification_text) else status.summary)
             .setSmallIcon(R.drawable.ic_tile_gossip)
             .setPriority(if (quiet) NotificationCompat.PRIORITY_MIN else NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)

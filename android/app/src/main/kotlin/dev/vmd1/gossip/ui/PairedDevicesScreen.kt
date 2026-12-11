@@ -18,6 +18,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import dev.vmd1.gossip.features.settings.Feature
+import dev.vmd1.gossip.features.settings.FeatureSettings
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -139,6 +147,7 @@ internal fun DeviceSettingsSheet(
                         onCheckedChange = { onSetLockOnLeave(device.deviceId, it) }
                     )
                 }
+                LocationSharing(device)
             }
 
             OutlinedButton(
@@ -160,6 +169,41 @@ internal fun DeviceSettingsSheet(
             },
             dismissButton = {
                 TextButton(onClick = { showForgetConfirmation = false }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun LocationSharing(device: TrustedDevice) {
+    val context = LocalContext.current
+    val control = dev.vmd1.gossip.service.GossipControl.getInstance(context)
+    val target by control.locationMac.collectAsState()
+    val status by control.status.collectAsState()
+    val disabled by FeatureSettings.getInstance(context).disabled.collectAsState()
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && !control.isPaused && Feature.FIND_DEVICE !in disabled) control.locationMac.compareAndSet(null, device.deviceId)
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 16.dp)) {
+            Text("Share last location")
+            Text(
+                when {
+                    status.paused -> "Resume sync to share your location."
+                    Feature.FIND_DEVICE in disabled -> "Turn on Find device to share your location."
+                    target != null && target != device.deviceId -> "Turn off sharing with the other Mac first."
+                    else -> "Updates this Mac while sync runs, even with the screen off. Only the latest approximate location is saved there."
+                },
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            modifier = Modifier.semantics { contentDescription = "Share last location with ${device.deviceName}" },
+            checked = target == device.deviceId,
+            enabled = !status.paused && Feature.FIND_DEVICE !in disabled && (target == null || target == device.deviceId),
+            onCheckedChange = { enabled ->
+                if (enabled) permission.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                else control.locationMac.value = null
             }
         )
     }

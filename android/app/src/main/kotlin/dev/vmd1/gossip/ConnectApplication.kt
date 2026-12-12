@@ -12,7 +12,10 @@ class ConnectApplication : Application() {
         IdentityKeyStore.ensureInitialized(this)
         // The hidden APIs Gossip reaches through Shizuku: Instant Hotspot's (IWifiManager.getSoftApConfiguration,
         // ITetheringConnector; Android 17 blocks them outright, so the hotspot came on without its SSID and password) and
-        // the background clipboard read (IClipboard). One call for all: Android warns that a second one may be ignored.
-        runCatching { HiddenApiBypass.addHiddenApiExemptions("Landroid/net/", "Landroid/content/IClipboard") }
+        // the background clipboard read and change listener (IClipboard, IOnPrimaryClipChangedListener). One call for all:
+        // Android warns that a second one may be ignored.
+        runCatching {
+            HiddenApiBypass.addHiddenApiExemptions("Landroid/net/", "Landroid/content/IClipboard", "Landroid/content/IOnPrimaryClipChangedListener")
+        }
     }
 }

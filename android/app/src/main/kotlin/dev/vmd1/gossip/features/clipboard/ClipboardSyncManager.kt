@@ -14,7 +14,6 @@ import dev.vmd1.gossip.protocol.MessageType
 import dev.vmd1.gossip.transport.TransportManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -44,8 +43,8 @@ private const val TAG = "ClipboardSyncManager"
  * confirmed *not* to grant the exemption on this device (Samsung/One UI).
  *
  * **When [ShizukuManager] is connected** (optional — see `features/hotspot/ShizukuManager
- * .kt`; the same one-time grant Instant Hotspot uses), [runBackgroundPollLoop] periodically
- * reads the clipboard via [ShizukuClipboardReader] instead — a Shizuku-brokered shell-UID
+ * .kt`; the same one-time grant Instant Hotspot uses), a clipboard-change listener registered
+ * as the shell UID triggers [readViaShizuku], which reads through [ShizukuClipboardReader] — a Shizuku-brokered shell-UID
  * call to the raw hidden `IClipboard` interface, which isn't subject to the focus check —
  * confirmed via a real, currently-maintained reference app doing exactly this for the same
  * Mac↔Android clipboard-sync purpose (`github.com/chakri192/clipsyncd`). **Text only**; an
@@ -77,8 +76,8 @@ class ClipboardSyncManager(
     private val guardLogic = CoreClipboardGuard()
     private val history = ClipboardHistoryStore.getInstance(context)
 
-    /** The last local text observed by *either* [onLocalClipChanged] (the focus-gated listener) or [runBackgroundPollLoop]
-     *  (the Shizuku-driven poll) — shared so the same genuinely-new text isn't published twice if both paths happen to
+    /** The last local text observed by *either* [onLocalClipChanged] (the focus-gated listener) or [readViaShizuku]
+     *  (the Shizuku-registered one) — shared so the same genuinely-new text isn't published twice if both paths happen to
      *  observe it. */
     @Volatile
     private var lastObservedText: String? = null
@@ -88,7 +87,10 @@ class ClipboardSyncManager(
     @Volatile
     private var started = false
 
-    private var pollJob: Job? = null
+    /** Fires on a Binder thread for every clipboard change while registered (see [start]); nothing runs in between. */
+    private val shizukuListener = ShizukuClipboardReader.ChangeListener { readViaShizuku() }
+
+    private var shizukuJob: Job? = null
     private var stateJob: Job? = null
 
     /** Starts listening for local clipboard changes and for peers' clipboard text — see this class's doc for why the
@@ -107,7 +109,13 @@ class ClipboardSyncManager(
         ClipboardPolicy.pruneCache(File(context.cacheDir, "clipboard")) // leftovers from earlier runs
         transportManager.setRawHandler(MessageType.CLIPBOARD_UPDATE) { envelope, data -> onRemoteImageUpdate(envelope, data) }
         if (shizukuManager != null) {
-            pollJob = scope.launch { runBackgroundPollLoop() }
+            shizukuJob = scope.launch {
+                shizukuManager.state.collect { state ->
+                    // The read catches a copy made while the listener wasn't registered (publishCurrentClipboard can't
+                    // see it from the background).
+                    if (state == ShizukuManager.State.CONNECTED && ShizukuClipboardReader.addChangeListener(shizukuListener)) readViaShizuku()
+                }
+            }
         }
         publishCurrentClipboard()
     }
@@ -120,8 +128,10 @@ class ClipboardSyncManager(
         stateJob?.cancel()
         stateJob = null
         transportManager.setRawHandler(MessageType.CLIPBOARD_UPDATE, null)
-        pollJob?.cancel()
-        pollJob = null
+        shizukuJob?.cancel()
+        shizukuJob = null
+        // If Shizuku is gone the registration stays until this process dies; readViaShizuku ignores it while stopped.
+        if (ShizukuClipboardReader.isReady(shizukuManager)) ShizukuClipboardReader.removeChangeListener(shizukuListener)
     }
 
     /** Publishes whatever is currently on the clipboard (text takes priority, matching [onLocalClipChanged]), regardless of
@@ -158,18 +168,15 @@ class ClipboardSyncManager(
         history.recordImage(png, bounds.outWidth, bounds.outHeight, remote)
     }
 
-    /** Periodically reads the clipboard via [ShizukuClipboardReader] while [shizukuManager] is connected — the
-     *  background-capable counterpart to [onLocalClipChanged]'s focus-gated listener. A no-op tick (not ready, unchanged,
-     *  or a remote echo) is cheap and expected most of the time; see [ShizukuClipboardReader]'s doc for why this is
-     *  text-only. */
-    private suspend fun runBackgroundPollLoop() {
-        while (true) {
-            delay(SHIZUKU_POLL_INTERVAL_MS)
-            if (!ShizukuClipboardReader.isReady(shizukuManager)) continue
-            val text = ShizukuClipboardReader.readText() ?: continue
+    /** Reads the clipboard via [ShizukuClipboardReader] — the background-capable counterpart to [onLocalClipChanged]'s
+     *  focus-gated listener, called by [shizukuListener] on each change; see [ShizukuClipboardReader]'s doc for why this
+     *  is text-only. Blocking (one Shizuku round-trip), so the handling goes to [scope]. */
+    private fun readViaShizuku() {
+        if (!started || !ShizukuClipboardReader.isReady(shizukuManager)) return
+        val text = ShizukuClipboardReader.readText() ?: return
+        scope.launch {
             if (text != lastObservedText) history.record(text, remote = false)
-            if (!isEnabled()) continue
-            handleObservedText(text)
+            if (isEnabled()) handleObservedText(text)
         }
     }
 
@@ -274,9 +281,5 @@ class ClipboardSyncManager(
             context.grantUriPermission(context.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             clipboardManager.setPrimaryClip(ClipData.newUri(context.contentResolver, "Gossip", uri))
         }
-
-        /** How often [runBackgroundPollLoop] re-reads the clipboard via Shizuku. Short enough that a background copy feels
-         *  responsive, cheap enough (a single Binder round-trip) that polling this often isn't a real cost. */
-        private const val SHIZUKU_POLL_INTERVAL_MS = 2_000L
     }
 }

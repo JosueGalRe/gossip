@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
  * default. Turning one off makes this device stop taking part in it entirely: outgoing messages
  * for it are never sent and incoming ones are dropped ([FeatureSettings.isMessageAllowed]), and
  * local triggers that don't go through messages (Lock-on-Leave's BLE trigger, the background
- * clipboard poll, hotspot GATT requests) are skipped.
+ * clipboard read, hotspot GATT requests) are skipped.
  */
 enum class Feature(val title: String, val detail: String, val messagePrefixes: List<String>) {
     CLIPBOARD("Clipboard", "Copy on one device, paste on another.", listOf("clipboard.")),

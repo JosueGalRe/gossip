@@ -2,6 +2,9 @@ package dev.vmd1.gossip.features.clipboard
 
 import dev.vmd1.gossip.util.Log
 import dev.vmd1.gossip.features.hotspot.ShizukuManager
+import android.os.Binder
+import android.os.IBinder
+import android.os.Parcel
 import rikka.shizuku.ShizukuBinderWrapper
 import rikka.shizuku.SystemServiceHelper
 
@@ -33,6 +36,7 @@ import rikka.shizuku.SystemServiceHelper
 object ShizukuClipboardReader {
     private const val TAG = "ShizukuClipboardReader"
     private const val CALLING_PACKAGE = "com.android.shell"
+    private const val LISTENER_DESCRIPTOR = "android.content.IOnPrimaryClipChangedListener"
 
     /** `true` once Shizuku is connected and granted — the only state [readText] can
      *  actually succeed from. Mirrors [ShizukuManager.State.CONNECTED]. */
@@ -44,13 +48,7 @@ object ShizukuClipboardReader {
      *  version-specific `IClipboard` shape none of [getPrimaryClipOverloads]' candidates
      *  match, etc. — logged, never thrown). Safe to call from the background. */
     fun readText(): String? = runCatching {
-        val binder = SystemServiceHelper.getSystemService("clipboard")
-            ?: return null.also { Log.w(TAG, "Unable to get system service: clipboard") }
-        val stubClass = Class.forName("android.content.IClipboard\$Stub")
-        val clipboard = stubClass.getMethod("asInterface", android.os.IBinder::class.java)
-            .invoke(null, ShizukuBinderWrapper(binder))
-            ?: return null
-
+        val clipboard = clipboardProxy() ?: return null
         val clip = invokeGetPrimaryClip(clipboard) ?: return null
         val getItemCount = clip.javaClass.getMethod("getItemCount")
         if ((getItemCount.invoke(clip) as Int) == 0) return null
@@ -64,6 +62,54 @@ object ShizukuClipboardReader {
         val item = clip.javaClass.getMethod("getItemAt", Int::class.javaPrimitiveType).invoke(clip, 0)
         (item.javaClass.getMethod("getText").invoke(item) as? CharSequence)?.toString()?.takeIf { ClipboardPolicy.textAllowed(it) }
     }.onFailure { Log.w(TAG, "readText failed: ${it.message}") }.getOrNull()
+
+    /** Registers [listener] with the system clipboard as the shell UID, so it fires on every change even while this app is
+     *  backgrounded (the same exemption [readText] relies on) instead of anything polling. The registration lives in
+     *  `ClipboardService` until removed or this process dies, not in Shizuku; registering the same [listener] again
+     *  replaces it (`RemoteCallbackList` keys on the Binder). Returns `false` if the call failed. */
+    fun addChangeListener(listener: ChangeListener): Boolean = callListenerMethod("addPrimaryClipChangedListener", listener)
+
+    fun removeChangeListener(listener: ChangeListener) {
+        callListenerMethod("removePrimaryClipChangedListener", listener)
+    }
+
+    /** A raw `IOnPrimaryClipChangedListener` (a hidden, oneway AIDL interface with a single method), so no stub class is
+     *  needed. [onChange] runs on a Binder thread. */
+    class ChangeListener(private val onChange: () -> Unit) : Binder() {
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            if (code != FIRST_CALL_TRANSACTION) return super.onTransact(code, data, reply, flags)
+            data.enforceInterface(LISTENER_DESCRIPTOR)
+            onChange()
+            return true
+        }
+    }
+
+    private fun clipboardProxy(): Any? {
+        val binder = SystemServiceHelper.getSystemService("clipboard")
+            ?: return null.also { Log.w(TAG, "Unable to get system service: clipboard") }
+        return Class.forName("android.content.IClipboard\$Stub").getMethod("asInterface", IBinder::class.java)
+            .invoke(null, ShizukuBinderWrapper(binder))
+    }
+
+    /** The listener methods drift like `getPrimaryClip` (see [invokeGetPrimaryClip]):
+     *  `(listener, pkg[, attributionTag][, userId][, deviceId])`. AIDL has no overloads, so the one method of that name is
+     *  filled by parameter type: the first String is the package, a later one the attribution tag, every int 0. */
+    private fun callListenerMethod(name: String, listener: ChangeListener): Boolean = runCatching {
+        val clipboard = clipboardProxy() ?: return false
+        val typed = Class.forName("$LISTENER_DESCRIPTOR\$Stub").getMethod("asInterface", IBinder::class.java)
+            .invoke(null, listener)
+        val method = clipboard.javaClass.methods.first { it.name == name }
+        var strings = 0
+        val args = method.parameterTypes.mapIndexed { i, type ->
+            when {
+                i == 0 -> typed
+                type == String::class.java -> if (strings++ == 0) CALLING_PACKAGE else null
+                else -> 0
+            }
+        }
+        method.invoke(clipboard, *args.toTypedArray())
+        true
+    }.onFailure { Log.w(TAG, "$name failed: ${(it.cause ?: it).message}") }.getOrDefault(false)
 
     /** `IClipboard.getPrimaryClip`'s parameter list has changed across Android versions
      *  (confirmed by reading AOSP source directly, not guessed): `(pkg, userId)` on

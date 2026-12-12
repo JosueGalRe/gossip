@@ -865,8 +865,6 @@ class SyncForegroundService : Service() {
 
     fun dndSyncManager(): DndSyncManager = dndSyncManager
 
-    fun lockOnLeaveManager(): LockOnLeaveManager = lockOnLeaveManager
-
     fun rosterGossipManager(): RosterGossipManager = rosterGossipManager
 
     fun bleProximityMonitor(): BLEProximityMonitor = bleProximityMonitor

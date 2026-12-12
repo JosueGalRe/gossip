@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import dev.vmd1.gossip.crypto.IdentityKeyStore
-import dev.vmd1.gossip.crypto.TrustedDevice
 import dev.vmd1.gossip.crypto.TrustedDevicesStore
 import dev.vmd1.gossip.features.dnd.DndSyncManager
 import dev.vmd1.gossip.features.proximity.LockOnLeaveManager
@@ -257,11 +256,6 @@ class MainActivity : ComponentActivity() {
                             }
                             requestDeviceAdmin.launch(intent)
                         },
-                        onSetLockOnLeave = { deviceId, enabled ->
-                            trustedDevicesStore.setLockOnLeaveEnabled(deviceId, enabled)
-                            // The phone publishes which computers it arms as a state slot; the core keeps it correct.
-                            boundService?.lockOnLeaveManager()?.publishArmed()
-                        },
                         provideHotspotEnabledProvider = { OnboardingPreferences(applicationContext).provideHotspotEnabled },
                         onSetProvideHotspotEnabled = { enabled ->
                             OnboardingPreferences(applicationContext).provideHotspotEnabled = enabled
@@ -430,7 +424,6 @@ fun ConnectHomeScreen(
     myDeviceType: DeviceType = DeviceType.ANDROID_PHONE,
     deviceAdminActive: () -> Boolean = { true },
     onRequestDeviceAdmin: () -> Unit = {},
-    onSetLockOnLeave: (deviceId: String, enabled: Boolean) -> Unit = { _, _ -> },
     provideHotspotEnabledProvider: () -> Boolean = { false },
     onSetProvideHotspotEnabled: (Boolean) -> Unit = {},
     hotspotStatesProvider: () -> kotlinx.coroutines.flow.StateFlow<Map<String, dev.vmd1.gossip.features.hotspot.HotspotState>>? = { null },
@@ -445,20 +438,12 @@ fun ConnectHomeScreen(
     ringingPeersProvider: () -> kotlinx.coroutines.flow.StateFlow<Set<String>>? = { null },
     onToggleRing: (deviceId: String) -> Unit = {}
 ) {
-    var devices by remember { mutableStateOf<List<TrustedDevice>>(trustedDevicesStore.allDevices()) }
+    val devices by trustedDevicesStore.devices.collectAsState()
     val stateFlow = connectionStateProvider()
     val connectionState by (stateFlow?.collectAsState() ?: remember { mutableStateOf(ConnectionState.DISCONNECTED) })
     var notificationAccessGranted by remember { mutableStateOf(isNotificationAccessGranted()) }
 
-    // The service binds asynchronously and notification policy access can only change by
-    // the user leaving for Settings and coming back, so re-check on every recomposition
-    // pass through this lifecycle owner's RESUMED state (covers both cases without
-    // needing a dedicated observer). Also re-reads the trusted-devices list here: pairing
-    // happens in QRScanActivity (a separate Activity, whose PairingViewModel calls
-    // `trustedDevicesStore.addDevice` directly), and MainActivity's Compose tree survives
-    // across that round-trip without recomposing on its own — `devices` was otherwise a
-    // one-shot snapshot from whenever this screen first composed, so a newly-paired device
-    // never appeared until the app was force-restarted.
+    // Recheck notification access when the user returns from Android Settings.
     val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
     // Asked of the system, not the service: right after a launch the service may not be bound yet, and a false
     // "no access" would put a warning on the home screen.
@@ -469,7 +454,6 @@ fun ConnectHomeScreen(
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 dndAccessGranted = notificationManager.isNotificationPolicyAccessGranted
                 notificationAccessGranted = isNotificationAccessGranted()
-                devices = trustedDevicesStore.allDevices()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -722,18 +706,13 @@ fun ConnectHomeScreen(
             } else {
                 trustedDevicesStore.revoke(deviceId)
             }
-            devices = trustedDevicesStore.allDevices()
         },
         onSetFallbackHost = { deviceId, fallbackHost ->
             if (!trustedDevicesStore.setFallbackHost(deviceId, fallbackHost)) {
                 android.widget.Toast.makeText(toastContext, "That isn't a valid IP address or hostname", android.widget.Toast.LENGTH_SHORT).show()
             }
-            devices = trustedDevicesStore.allDevices()
         },
-        onSetLockOnLeave = { deviceId, enabled ->
-            onSetLockOnLeave(deviceId, enabled)
-            devices = trustedDevicesStore.allDevices()
-        }
+        onSetLockOnLeave = trustedDevicesStore::setLockOnLeaveEnabled
     )
 }
 

@@ -9,7 +9,9 @@ import dev.vmd1.gossip.crypto.TrustedDevicesStore
 import dev.vmd1.gossip.protocol.DeviceType
 import dev.vmd1.gossip.transport.TransportManager
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import dev.vmd1.gossip.protocol.Envelope
@@ -24,6 +26,15 @@ import uniffi.gossip_ffi.lockOnLeaveCooldownMs
 import uniffi.gossip_ffi.lockOnLeaveIsArmedFor
 import uniffi.gossip_ffi.lockOnLeaveSlot
 
+// A Mac request and a local edit before the activity binds both update this same list.
+internal fun TrustedDevicesStore.lockOnLeaveConfigs() = devices
+    .map { rows ->
+        rows.filter { it.deviceType != DeviceType.ANDROID_PHONE && it.lockOnLeaveEnabled }
+            .map { it.deviceId }
+    }
+    .distinctUntilChanged()
+    .map { Json.parseToJsonElement(lockOnLeaveConfigPayload(it)) }
+
 /**
  * Tablet-side counterpart to Mac's `LockOnLeaveManager.swift` — implements the receiving and acting half of the
  * `lock_on_leave.config` state slot (see `schema/message-types.md`): a phone publishes which computers it arms, and a Mac or
@@ -35,7 +46,7 @@ import uniffi.gossip_ffi.lockOnLeaveSlot
  * device on top of that, so a device flapping at the RSSI threshold cannot re-lock a screen the user has since manually
  * unlocked. Both rules are the core's `LockOnLeave` (`desktop/core/src/features/lock_on_leave.rs`), shared with the Mac.
  *
- * On a **phone**, this is also the sending half: [publishArmed] sets the slot to the trusted non-phone devices whose
+ * On a **phone**, the service publishes the slot for the trusted non-phone devices whose
  * `lockOnLeaveEnabled` intent is on. The core's state sync sends the slot to every device that connects later and repairs it
  * periodically, so a toggle made while disconnected, or dropped by a race, heals itself with no resync loop here. No-op on a
  * non-phone build (a tablet/Mac only ever receives it).
@@ -58,9 +69,13 @@ class LockOnLeaveManager(
     private val setHandler = EnvelopeHandler { envelope -> handleSet(envelope) }
 
     fun start() {
-        // A phone arms lock-on-leave for the computers it lists in its slot (cleared, or the phone was revoked: nothing armed).
         stateJob?.cancel()
-        stateJob = scope.launch {
+        stateJob = if (localDeviceType == DeviceType.ANDROID_PHONE) {
+            messageRouter?.register(SET_TYPE, setHandler)
+            trustedDevicesStore.lockOnLeaveConfigs()
+                .onEach { transportManager.setState(lockOnLeaveSlot(), it) }
+                .launchIn(scope)
+        } else scope.launch {
             transportManager.stateChanges.collect { change ->
                 if (change.slot != lockOnLeaveSlot()) return@collect
                 val armed = change.value?.let { runCatching { lockOnLeaveIsArmedFor(it.toString(), identityKeyStore.deviceId) }.getOrNull() } ?: false
@@ -70,10 +85,6 @@ class LockOnLeaveManager(
         bleProximityMonitor.nearbyDeviceIds
             .onEach { handleNearbyDeviceIdsChanged(it) }
             .launchIn(scope)
-        if (localDeviceType == DeviceType.ANDROID_PHONE) {
-            messageRouter?.register(SET_TYPE, setHandler)
-            publishArmed()
-        }
     }
 
     fun stop() {
@@ -87,20 +98,9 @@ class LockOnLeaveManager(
     private fun handleSet(envelope: Envelope) {
         if (envelope.type != SET_TYPE) return
         val enabled = (envelope.payload["enabled"] as? JsonPrimitive)?.booleanOrNull ?: return
-        val sender = trustedDevicesStore.allDevices().firstOrNull { it.deviceId == envelope.senderId } ?: return
+        val sender = trustedDevicesStore.getDevice(envelope.senderId) ?: return
         if (sender.deviceType == DeviceType.ANDROID_PHONE) return
         trustedDevicesStore.setLockOnLeaveEnabled(sender.deviceId, enabled)
-        publishArmed()
-    }
-
-    /** Phone only: publishes which computers this phone arms lock-on-leave for. Call after a toggle changes
-     *  `lockOnLeaveEnabled`; the core ignores it when nothing changed. */
-    fun publishArmed() {
-        if (localDeviceType != DeviceType.ANDROID_PHONE) return
-        val armed = trustedDevicesStore.allDevices()
-            .filter { it.deviceType != DeviceType.ANDROID_PHONE && it.lockOnLeaveEnabled }
-            .map { it.deviceId }
-        transportManager.setState(lockOnLeaveSlot(), Json.parseToJsonElement(lockOnLeaveConfigPayload(armed)))
     }
 
     private fun handleNearbyDeviceIdsChanged(newValue: Set<String>) {

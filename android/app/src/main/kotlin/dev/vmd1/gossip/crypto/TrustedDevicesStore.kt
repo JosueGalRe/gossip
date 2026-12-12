@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import dev.vmd1.gossip.protocol.DeviceType
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -95,6 +97,10 @@ private data class TrustedDeviceRow(
  */
 class TrustedDevicesStore internal constructor(private val prefs: SharedPreferences) {
 
+    private val rowJson = Json { ignoreUnknownKeys = true }
+    private val _devices = MutableStateFlow(allDevices())
+    val devices: StateFlow<List<TrustedDevice>> = _devices
+
     private val provisional = HashSet<String>()
 
     /** Called (on whatever thread made the change, after it is applied) whenever the table changes. Listeners must not
@@ -104,6 +110,7 @@ class TrustedDevicesStore internal constructor(private val prefs: SharedPreferen
     fun addChangeListener(listener: () -> Unit) { changeListeners.add(listener) }
 
     private fun notifyChanged() {
+        _devices.value = allDevices()
         for (listener in changeListeners) runCatching { listener() }
     }
 
@@ -174,6 +181,7 @@ class TrustedDevicesStore internal constructor(private val prefs: SharedPreferen
     @Synchronized
     fun setLockOnLeaveEnabled(deviceId: String, enabled: Boolean) {
         val existing = getDevice(deviceId) ?: return
+        if (existing.lockOnLeaveEnabled == enabled) return
         addDevice(existing.copy(lockOnLeaveEnabled = enabled))
     }
 
@@ -315,10 +323,6 @@ class TrustedDevicesStore internal constructor(private val prefs: SharedPreferen
             beaconKey = row.beaconKeyBase64?.let { Base64.getDecoder().decode(it) }
         )
     }
-
-    /** Tolerates keys from rows written by older builds (e.g. the removed `autoHotspotRequestEligible`),
-     *  so dropping a field never makes an existing paired device fail to load. */
-    private val rowJson = Json { ignoreUnknownKeys = true }
 
     private fun rowKey(deviceId: String) = "$ROW_PREFIX$deviceId"
     private fun revokedKey(deviceId: String) = "$REVOKED_PREFIX$deviceId"

@@ -24,6 +24,7 @@ import io.github.josuegalre.mando.transport.MessageRouter
 import io.github.josuegalre.mando.transport.TransportManagerHolder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -37,6 +38,22 @@ import java.util.concurrent.ConcurrentHashMap
 private const val TAG = "NotificationListener"
 private const val APP_ICON_SIZE_PX = 96
 private const val APP_ICON_CACHE_LIMIT = 128
+
+/** A removal must not overtake its post while the worker is loading an image. */
+internal class NotificationOutbox(private val scope: CoroutineScope) {
+    private var last: Job? = null
+
+    @Synchronized
+    fun enqueue(send: suspend () -> Unit) {
+        val previous = last
+        last = scope.launch {
+            previous?.join()
+            send()
+        }
+    }
+
+    fun cancel() = scope.cancel()
+}
 
 /**
  * Bridges the Android [NotificationListenerService] special-access API into the
@@ -66,7 +83,7 @@ class NotificationListenerImpl : NotificationListenerService() {
     /** `notification.action` attempts already acted on: pressing a button twice (a duplicate delivery) can archive or
      *  answer twice. */
     private val recentActionAttempts = RecentAttempts()
-    private var scope: CoroutineScope? = null
+    @Volatile private var outbox: NotificationOutbox? = null
 
     /** Acts on each `notification.reply` attempt once. A duplicate delivery (retry, relay race, mesh dedupe-cache eviction —
      *  see `docs/wire-protocol.md`'s "De-duplication" section) must not fire the source app's own `PendingIntent` twice, since
@@ -96,13 +113,12 @@ class NotificationListenerImpl : NotificationListenerService() {
         // registered a second `replyHandler` alongside the first and doubled every
         // outgoing `notification.posted`. Tear down any existing registration first so a
         // redundant connect is idempotent rather than additive.
-        if (scope != null) {
+        if (outbox != null) {
             Log.w(TAG, "onListenerConnected called while already connected; resetting")
             tearDown()
         }
 
-        val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        scope = serviceScope
+        outbox = NotificationOutbox(CoroutineScope(SupervisorJob() + Dispatchers.IO))
 
         active = this
         ensureHandlersRegistered()
@@ -158,8 +174,8 @@ class NotificationListenerImpl : NotificationListenerService() {
         }
         registeredRouter = null
         if (active === this) active = null
-        scope?.cancel()
-        scope = null
+        outbox?.cancel()
+        outbox = null
         replyTargets.clear()
     }
 
@@ -187,28 +203,29 @@ class NotificationListenerImpl : NotificationListenerService() {
         }
         val ranking = runCatching { Ranking().takeIf { currentRanking?.getRanking(id, it) == true } }.getOrNull()
 
-        val chat = NotificationRichContent.chat(notification, sbn.packageName, sbn.tag)
-        val payload = NotificationPostedPayload(
-            id = id,
-            appPackage = sbn.packageName,
-            appName = appLabel(sbn.packageName),
-            title = title,
-            body = body,
-            iconBase64 = appIconBase64(sbn.packageName),
-            hasReplyAction = replyAction != null,
-            timestamp = sbn.postTime,
-            avatarBase64 = NotificationRichContent.avatarBase64(applicationContext, notification),
-            pictureBase64 = NotificationRichContent.pictureBase64(applicationContext, notification),
-            actions = NotificationRichContent.actions(notification),
-            smartReplies = NotificationRichContent.smartReplies(notification, ranking, replyAction),
-            live = live,
-            links = NotificationRichContent.links(notification),
-            chatId = chat?.id,
-            chatTitle = chat?.title,
-            messages = chat?.messages,
-            chatRoute = chat?.route
-        )
-        send(payload.toEnvelope(senderId = deviceId()))
+        send(MessageType.NOTIFICATION_POSTED) { senderId ->
+            val chat = NotificationRichContent.chat(notification, sbn.packageName, sbn.tag)
+            NotificationPostedPayload(
+                id = id,
+                appPackage = sbn.packageName,
+                appName = appLabel(sbn.packageName),
+                title = title,
+                body = body,
+                iconBase64 = appIconBase64(sbn.packageName),
+                hasReplyAction = replyAction != null,
+                timestamp = sbn.postTime,
+                avatarBase64 = NotificationRichContent.avatarBase64(applicationContext, notification),
+                pictureBase64 = NotificationRichContent.pictureBase64(applicationContext, notification),
+                actions = NotificationRichContent.actions(notification),
+                smartReplies = NotificationRichContent.smartReplies(notification, ranking, replyAction),
+                live = live,
+                links = NotificationRichContent.links(notification),
+                chatId = chat?.id,
+                chatTitle = chat?.title,
+                messages = chat?.messages,
+                chatRoute = chat?.route
+            ).toEnvelope(senderId)
+        }
     }
 
     /** Whether [sbn] is one this phone mirrors to the mesh. The same test decides what is sent as
@@ -251,7 +268,7 @@ class NotificationListenerImpl : NotificationListenerService() {
      *  listener connects; a no-op when the list is unchanged. A phone with more than [NotificationSyncPayload.MAX_IDS] active
      *  notifications reports nothing rather than a huge list, and receivers keep what they have. */
     private fun publishActive() {
-        if (!isPhone || scope == null) return
+        if (!isPhone || outbox == null) return
         val keys = try {
             activeNotifications?.filter { shouldMirror(it) }?.map { it.key }
         } catch (e: Exception) {
@@ -269,7 +286,7 @@ class NotificationListenerImpl : NotificationListenerService() {
         replyTargets.remove(sbn.key)
         liveThrottle.forget(sbn.key)
         val payload = NotificationRemovedPayload(id = sbn.key)
-        send(payload.toEnvelope(senderId = deviceId()))
+        send(MessageType.NOTIFICATION_REMOVED, payload::toEnvelope)
         publishActive()
     }
 
@@ -351,10 +368,12 @@ class NotificationListenerImpl : NotificationListenerService() {
         val attempt = (payload["attemptId"] as? JsonPrimitive)?.contentOrNull ?: return
         // This acknowledges dispatch to the app, not delivery to the recipient.
         fun result(ok: Boolean) {
-            send(Envelope(
-                type = "notification.reply_result", senderId = deviceId(), recipientId = envelope.senderId,
-                payload = JsonObject(mapOf("attemptId" to JsonPrimitive(attempt), "ok" to JsonPrimitive(ok)))
-            ))
+            send("notification.reply_result") { senderId ->
+                Envelope(
+                    type = "notification.reply_result", senderId = senderId, recipientId = envelope.senderId,
+                    payload = JsonObject(mapOf("attemptId" to JsonPrimitive(attempt), "ok" to JsonPrimitive(ok)))
+                )
+            }
         }
         val target = replyTargets[reply.notificationId] ?: run {
             Log.w(TAG, "No cached reply target for notification ${reply.notificationId}; can't deliver reply")
@@ -423,27 +442,25 @@ class NotificationListenerImpl : NotificationListenerService() {
         return stream.toByteArray()
     }
 
-    private fun send(envelope: Envelope) {
+    private fun send(type: String, build: (String) -> Envelope) {
         val transportManager = TransportManagerHolder.instance
         if (transportManager == null) {
-            Log.w(TAG, "Dropping ${envelope.type}: TransportManagerHolder.instance is null")
+            Log.w(TAG, "Dropping $type: TransportManagerHolder.instance is null")
             return
         }
-        val scope = scope
-        if (scope == null) {
-            Log.w(TAG, "Dropping ${envelope.type}: listener scope is null (onListenerConnected not called yet?)")
+        val queue = outbox
+        if (queue == null) {
+            Log.w(TAG, "Dropping $type: listener is disconnected")
             return
         }
-        scope.launch {
+        queue.enqueue {
             try {
-                transportManager.send(envelope)
+                transportManager.send(build(transportManager.identityKeyStore.deviceId))
             } catch (e: Exception) {
-                Log.w(TAG, "Failed to send ${envelope.type}: ${e.message}")
+                Log.w(TAG, "Failed to send $type: ${e.message}")
             }
         }
     }
-
-    private fun deviceId(): String = TransportManagerHolder.instance?.identityKeyStore?.deviceId.orEmpty()
 
     companion object {
         /** The connected listener instance, so [SyncForegroundService] can nudge it once the transport exists. */

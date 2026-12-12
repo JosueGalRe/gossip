@@ -1,12 +1,14 @@
 // Modified for Mando from vmd1/gossip.
 package io.github.josuegalre.mando.features.notifications
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.util.Base64
@@ -133,6 +135,8 @@ class NotificationMirrorReceiver(
     }
 
     private fun postMirroredNotification(sourceDeviceId: String, payload: NotificationPostedPayload) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val tag = localTag(sourceDeviceId, payload.id)
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)

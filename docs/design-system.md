@@ -11,17 +11,17 @@ Keep its name, connection route and battery above the pad. Tapping the name chan
 the adjacent menu edits that device. The keyboard opens straight into typing. Send files binds
 to the chosen peer before opening the picker. Ring becomes Stop while ringing.
 
-- **Screen:** one scrolling column, safe system insets, 16–24 dp margins, limited width on
-  tablets. The three local rows (history, permissions, sync settings) stay available when the
+- **Screen:** one scrolling column, safe system insets, 16–24 dp margins, two columns at
+  840 dp. The three local rows (history, permissions, sync settings) stay available when the
   remote is offline. A paused session replaces the pad with Resume; an empty one offers pairing.
 - **Material:** System follows Material You on Android 12+; Mint is the fallback and a selectable
   accent. Graphite `#101918`, petroleum `#20312E`, raised `#28423C`, mint `#91E8C5`,
   porcelain `#EFF8F3`. On light surfaces use deep green `#12604A` for text and `#D6ECE2`
   for secondary actions. A warning uses amber `#FFD38A` (light: `#805006`) and words.
-- **Type:** system Material 3 typography. Device name headline large, pad headline small,
-  row title title medium, secondary text body small. Names can wrap or ellipsize.
-- **Controls:** a 28 dp-radius dotted pad with an independent 18 dp-radius keyboard key;
-  paired tonal actions, 24 dp-radius row groups, inset separators, 48 dp minimum targets.
+- **Type:** [Material 3 Expressive](../android/DESIGN.md). Device name display small emphasized,
+  pad headline small emphasized, row title title medium. Names can wrap or ellipsize.
+- **Controls:** a dotted pad with an independent keyboard key; connected tonal actions,
+  segmented lists with 24 dp outer corners, 48 dp minimum targets.
   Distinguish the cursor with its two linked nodes in the launcher, monochrome layer and app.
   Keep disabled controls in place. Present actionable permissions first; never flag success as a warning.
 - **Feedback:** native press feedback, short crossfades for state changes, no timed decorative

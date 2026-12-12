@@ -4,7 +4,7 @@ package io.github.josuegalre.mando.ui.theme
 import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -57,7 +57,7 @@ class ThemeSettings private constructor(context: Context) {
     }
 }
 
-/** Wraps a screen in a Material3 [MaterialTheme] in the chosen [Accent]: the wallpaper's colours for [Accent.SYSTEM]
+/** Wraps a screen in [MaterialExpressiveTheme] in the chosen [Accent]: the wallpaper's colours for [Accent.SYSTEM]
  *  where Android has them, else a scheme seeded from the accent. Follows the device's light/dark setting. */
 @Composable
 fun ConnectTheme(content: @Composable () -> Unit) {
@@ -90,5 +90,5 @@ fun ConnectTheme(content: @Composable () -> Unit) {
             outline = Color(0xFF536B63), outlineVariant = Color(0xFFC5D8D0)
         )
     }
-    MaterialTheme(colorScheme = scheme, content = content)
+    MaterialExpressiveTheme(colorScheme = scheme, content = content)
 }

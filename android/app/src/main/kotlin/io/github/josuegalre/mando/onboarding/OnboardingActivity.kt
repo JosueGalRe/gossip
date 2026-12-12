@@ -17,7 +17,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,12 +26,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -61,6 +62,10 @@ import io.github.josuegalre.mando.protocol.DeviceType
 import io.github.josuegalre.mando.protocol.detectDeviceType
 import io.github.josuegalre.mando.service.SyncForegroundService
 import io.github.josuegalre.mando.ui.MainActivity
+import io.github.josuegalre.mando.ui.MandoCursor
+import io.github.josuegalre.mando.ui.PrimaryAction
+import io.github.josuegalre.mando.ui.SettingsGroup
+import io.github.josuegalre.mando.ui.SettingsMenuRow
 import io.github.josuegalre.mando.ui.collectWhileBound
 import io.github.josuegalre.mando.ui.isDeviceAdminActive
 import io.github.josuegalre.mando.ui.isNotificationListenerEnabled
@@ -249,22 +254,25 @@ private fun OnboardingFlow(
     val index = steps.indexOf(step)
     BackHandler(enabled = index > 0) { step = steps[index - 1] }
 
+    val progress by animateFloatAsState((index + 1) / steps.size.toFloat(),
+        MaterialTheme.motionScheme.defaultEffectsSpec(), label = "setup progress")
     Scaffold { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
+            modifier = Modifier.fillMaxSize().padding(padding).wrapContentWidth().widthIn(max = 600.dp)
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(painterResource(R.drawable.ic_tile_mando), null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
-                Text("Mando", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                Text("Mando", Modifier.weight(1f), style = MaterialTheme.typography.titleLargeEmphasized)
                 Text("${index + 1} / ${steps.size}", style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            LinearProgressIndicator(
-                progress = { (index + 1) / steps.size.toFloat() },
+            LinearWavyProgressIndicator(
+                progress = { progress }, waveSpeed = 0.dp,
                 modifier = Modifier.fillMaxWidth()
             )
-            AnimatedContent(targetState = step, label = "onboarding_step") { targetStep ->
+            Crossfade(step, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(), label = "onboarding_step") { targetStep ->
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     when (targetStep) {
@@ -317,7 +325,8 @@ private fun OnboardingFlow(
 
 @Composable
 private fun OtherDeviceStep(onScanQr: () -> Unit, onShowQr: () -> Unit, onCode: () -> Unit, onContinue: () -> Unit) {
-    Text("Connect your Mac", style = MaterialTheme.typography.headlineLarge)
+    MandoCursor(Modifier.size(88.dp))
+    Text("Connect your Mac", style = MaterialTheme.typography.displaySmallEmphasized)
     Text(
         "On the same network, open Mando on your Mac and choose Pair New Device.",
         style = MaterialTheme.typography.bodyLarge
@@ -344,64 +353,34 @@ private fun PermissionsStep(
     onRequestShizuku: () -> Unit,
     onContinue: () -> Unit
 ) {
-    Text("Choose what to share", style = MaterialTheme.typography.headlineMedium)
+    Text("Choose what to share", style = MaterialTheme.typography.headlineMediumEmphasized)
     Text("Allow only what you use. You can change access later in Permissions.")
 
-    if (!notificationPermissionGranted) {
-        PermissionRow(
-            "Post notifications",
-            "Show sync status, alerts and notifications from paired devices.",
-            onRequestNotificationPermission
-        )
-    }
-    // Only phones forward notifications, so only a phone is asked for notification access.
-    if (myDeviceType == DeviceType.ANDROID_PHONE && !notificationAccessGranted) {
-        PermissionRow(
-            "Notification mirroring",
-            "Mirrors this phone's notifications to your paired devices.",
-            onEnableNotificationAccess
-        )
-    }
-    if (!dndAccessGranted) {
-        PermissionRow(
-            "Do Not Disturb sync",
-            "Keeps Focus/DND state in sync across your devices.",
-            onRequestDndAccess
-        )
-    }
-    if (!bluetoothPermissionGranted) {
-        PermissionRow(
-            "Bluetooth",
-            "Detects nearby trusted devices (e.g. for Lock-on-Leave).",
-            onRequestBluetoothPermission
-        )
-    }
-    if (myIsNonPhone && !deviceAdminActive) {
-        PermissionRow(
-            "Device admin",
-            "Lets a paired phone lock this device when it leaves Bluetooth range.",
-            onRequestDeviceAdmin
-        )
-    }
-    if (shizukuState == ShizukuManager.State.NOT_RUNNING || shizukuState == ShizukuManager.State.NOT_CONNECTED) {
-        PermissionRow(
-            if (shizukuState == ShizukuManager.State.NOT_RUNNING) "Start Shizuku" else "Allow Shizuku",
-            "Enable background clipboard sync, mirroring and Universal Control.",
-            onRequestShizuku
-        )
-    }
-
-    Button(onClick = onContinue, modifier = Modifier.fillMaxWidth()) { Text("Continue") }
-}
-
-@Composable
-private fun PermissionRow(title: String, description: String, onGrant: () -> Unit) {
-    Surface(onClick = onGrant, shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    SettingsGroup {
+        if (!notificationPermissionGranted) {
+            SettingsMenuRow("Post notifications", "Show sync status and alerts from paired devices.",
+                onClick = onRequestNotificationPermission)
+        }
+        if (myDeviceType == DeviceType.ANDROID_PHONE && !notificationAccessGranted) {
+            SettingsMenuRow("Notification mirroring", "Show this phone’s notifications on paired devices.",
+                onClick = onEnableNotificationAccess)
+        }
+        if (!dndAccessGranted) {
+            SettingsMenuRow("Do Not Disturb sync", "Keep Focus and Do Not Disturb in sync.", onClick = onRequestDndAccess)
+        }
+        if (!bluetoothPermissionGranted) {
+            SettingsMenuRow("Bluetooth", "Detect nearby devices for Lock when I leave.", onClick = onRequestBluetoothPermission)
+        }
+        if (myIsNonPhone && !deviceAdminActive) {
+            SettingsMenuRow("Device admin", "Let a paired phone lock this device when it leaves Bluetooth range.",
+                onClick = onRequestDeviceAdmin)
+        }
+        if (shizukuState == ShizukuManager.State.NOT_RUNNING || shizukuState == ShizukuManager.State.NOT_CONNECTED) {
+            SettingsMenuRow(if (shizukuState == ShizukuManager.State.NOT_RUNNING) "Start Shizuku" else "Allow Shizuku",
+                "Enable background clipboard sync, mirroring and Universal Control.", onClick = onRequestShizuku)
         }
     }
+    PrimaryAction("Continue", onClick = onContinue)
 }
 
 @Composable
@@ -413,20 +392,20 @@ private fun HotspotTestStep(
     var probed by remember { mutableStateOf(false) }
     var available by remember { mutableStateOf<List<HotspotToggleMechanism>>(emptyList()) }
 
-    Text("Instant Hotspot", style = MaterialTheme.typography.headlineMedium)
+    Text("Instant Hotspot", style = MaterialTheme.typography.headlineMediumEmphasized)
     Text(
         "Check how paired devices can start this phone’s hotspot. Sharing stays off until you enable it.",
         style = MaterialTheme.typography.bodyLarge
     )
 
     if (!probed) {
-        Button(onClick = {
+        PrimaryAction("Check compatibility") {
             onProbe { result ->
                 available = result
                 onPersistPreferredMechanism(result.firstOrNull()?.id)
                 probed = true
             }
-        }) { Text("Check compatibility") }
+        }
         TextButton(onClick = onContinue) { Text("Skip for now") }
     } else {
         Text(
@@ -439,16 +418,17 @@ private fun HotspotTestStep(
             },
             style = MaterialTheme.typography.bodySmall
         )
-        Button(onClick = onContinue) { Text("Continue") }
+        PrimaryAction("Continue", onClick = onContinue)
     }
 }
 
 @Composable
 private fun DoneStep(onFinish: () -> Unit) {
-    Text("Ready to go", style = MaterialTheme.typography.headlineLarge)
+    MandoCursor(Modifier.size(88.dp))
+    Text("Ready to go", style = MaterialTheme.typography.displaySmallEmphasized)
     Text(
         "Choose your device on the home screen. Tap the trackpad to move the pointer or the keyboard to type.",
         style = MaterialTheme.typography.bodyLarge
     )
-    Button(onClick = onFinish, modifier = Modifier.fillMaxWidth()) { Text("Open Mando") }
+    PrimaryAction("Open Mando", onClick = onFinish)
 }

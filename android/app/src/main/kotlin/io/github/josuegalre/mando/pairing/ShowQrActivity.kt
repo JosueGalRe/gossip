@@ -18,8 +18,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -42,6 +42,7 @@ import io.github.josuegalre.mando.crypto.IdentityKeyStore
 import io.github.josuegalre.mando.protocol.PairingCode
 import io.github.josuegalre.mando.protocol.detectDeviceType
 import io.github.josuegalre.mando.service.SyncForegroundService
+import io.github.josuegalre.mando.ui.PrimaryAction
 import io.github.josuegalre.mando.ui.SettingsPageScaffold
 import io.github.josuegalre.mando.ui.theme.ConnectTheme
 import kotlinx.coroutines.Dispatchers
@@ -126,24 +127,24 @@ private fun ShowQrScreen(viewModel: ShowQrViewModel, onDone: () -> Unit, onCode:
                     shape = RoundedCornerShape(24.dp), color = Color.White) {
                     Box(contentAlignment = Alignment.Center) {
                         val qr = bitmap
-                        if (qr == null) CircularProgressIndicator()
+                        if (qr == null) CircularWavyProgressIndicator()
                         else Image(qr, "Pairing QR code", Modifier.fillMaxWidth())
                     }
                 }
                 Text(current.payload.responderDeviceName, Modifier.align(Alignment.CenterHorizontally),
                     style = MaterialTheme.typography.titleMedium)
-                OutlinedButton(onClick = onCode, modifier = Modifier.fillMaxWidth()) { Text("Pair with a code instead") }
+                OutlinedButton(onClick = onCode, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
+                    Text("Pair with a code instead")
+                }
             }
             is ShowQrUiState.ConfirmingTrust -> {
                 var entered by remember(current) { mutableStateOf("") }
                 val matches = PairingCode.entryMatches(entered, current.code)
-                Text("Trust ${current.deviceName}?", style = MaterialTheme.typography.titleLarge)
+                Text("Trust ${current.deviceName}?", style = MaterialTheme.typography.headlineSmallEmphasized)
                 Text("Enter the code you see on that device. Reject the request if you didn’t scan the QR code.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 PairingCodeField(entered, { entered = it }, numeric = true, valid = matches)
-                Button(onClick = viewModel::confirmTrust, enabled = matches, modifier = Modifier.fillMaxWidth()) {
-                    Text("Trust and pair")
-                }
+                PrimaryAction("Trust and pair", enabled = matches, onClick = viewModel::confirmTrust)
                 TextButton(onClick = viewModel::rejectTrust, modifier = Modifier.fillMaxWidth()) { Text("Reject") }
             }
             ShowQrUiState.Connecting -> PairingProgress("Connecting…")

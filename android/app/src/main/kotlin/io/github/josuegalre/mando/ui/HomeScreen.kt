@@ -2,16 +2,17 @@ package io.github.josuegalre.mando.ui
 
 import android.os.Build
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,12 +21,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -74,25 +75,44 @@ fun GossipHome(
         ?: devices.firstOrNull()
     val colors = MaterialTheme.colorScheme
     val disabled by FeatureSettings.getInstance(LocalContext.current).disabled.collectAsState()
-    val height = (LocalConfiguration.current.screenHeightDp * 0.30f).dp.coerceIn(192.dp, 300.dp)
-    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+        val wide = maxWidth >= 840.dp
+        val compact = maxWidth < 360.dp || LocalDensity.current.fontScale > 1.25f
+        val height = (maxHeight * if (wide) 0.44f else 0.31f).coerceIn(192.dp, if (wide) 400.dp else 320.dp)
         Column(
-            Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+            Modifier.widthIn(max = if (wide) 1040.dp else 600.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 20.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(painterResource(R.drawable.ic_tile_mando), null, Modifier.size(28.dp), tint = colors.primary)
                 Text(stringResource(R.string.app_name), Modifier.padding(start = 6.dp).weight(1f),
-                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                TextButton(onClick = onTogglePause) {
-                    Icon(if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (paused) "Resume sync" else "Pause sync")
+                    style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!paused) {
+                    if (compact) {
+                        FilledTonalIconButton(onClick = onTogglePause, shapes = IconButtonDefaults.shapes()) {
+                            Icon(Icons.Default.Pause, "Pause sync")
+                        }
+                    } else {
+                        FilledTonalButton(onClick = onTogglePause, shapes = ButtonDefaults.shapes(),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
+                            Icon(Icons.Default.Pause, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Pause sync")
+                        }
+                    }
                 }
-                IconButton(onClick = { onOpen(SettingsPage.ROOT) }) { Icon(Icons.Default.Settings, "Settings") }
+                IconButton(onClick = { onOpen(SettingsPage.ROOT) }, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Icons.Default.Settings, "Settings")
+                }
             }
             Spacer(Modifier.height(18.dp))
-            if (target != null) {
+            @Composable
+            fun Remote() {
+                if (target == null) {
+                    if (paused) HomePrompt("Sync paused", "Resume sync", height, onTogglePause)
+                    else HomePrompt("Connect your first device", "Pair a device", height) { onOpen(SettingsPage.DEVICES) }
+                    return
+                }
                 val id = target.deviceId
                 val route = reach(id)
                 val online = route != Connectivity.NONE
@@ -103,8 +123,7 @@ fun GossipHome(
                         Row(Modifier.heightIn(min = 48.dp).clickable(onClickLabel = "Select device") { choosing = true },
                             verticalAlignment = Alignment.CenterVertically) {
                             Text(target.deviceName, Modifier.weight(1f, fill = false), maxLines = 1,
-                                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineLarge,
-                                fontWeight = FontWeight.SemiBold)
+                                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.displaySmallEmphasized)
                             Icon(Icons.Default.ExpandMore, null, Modifier.padding(start = 6.dp))
                         }
                         DropdownMenu(choosing, { choosing = false }) {
@@ -120,13 +139,15 @@ fun GossipHome(
                                 onClick = { choosing = false; onOpen(SettingsPage.DEVICES) })
                         }
                     }
-                    IconButton(onClick = { onDeviceSettings(id) }) { Icon(Icons.Default.MoreVert, "Device settings") }
+                    FilledTonalIconButton(onClick = { onDeviceSettings(id) }, shapes = IconButtonDefaults.shapes()) {
+                        Icon(Icons.Default.MoreVert, "Device settings")
+                    }
                 }
                 ConnectionLine(route, connectionState, paused, id in nearbyDeviceIds, batteryStates[id])
                 Spacer(Modifier.height(20.dp))
-                Crossfade(paused, label = "sync") { stopped ->
+                Crossfade(paused, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(), label = "sync") { stopped ->
                     if (stopped) {
-                        HomePrompt("Sync paused", "Resume sync", height, onTogglePause)
+                        HomePrompt("Resume sharing with your devices", "Resume sync", height, onTogglePause)
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             when (target.deviceType) {
@@ -144,12 +165,14 @@ fun GossipHome(
                                 }
                                 DeviceType.WINDOWS, DeviceType.LINUX -> Unit
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(Modifier.height(IntrinsicSize.Min),
+                                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
                                 RemoteAction("Send files", Icons.Default.UploadFile, route == Connectivity.DIRECT,
-                                    Modifier.weight(1f)) { onSendFiles(id) }
+                                    Modifier.weight(1f).fillMaxHeight(), connectedKeyShape(0, 2)) { onSendFiles(id) }
                                 RemoteAction(if (ringing) "Stop" else "Ring",
                                     if (ringing) Icons.Default.Stop else Icons.Default.NotificationsActive,
-                                    online && Feature.FIND_DEVICE !in disabled, Modifier.weight(1f)) { onToggleRing(id) }
+                                    online && Feature.FIND_DEVICE !in disabled, Modifier.weight(1f).fillMaxHeight(), connectedKeyShape(1, 2),
+                                    active = ringing) { onToggleRing(id) }
                             }
                             if (online && route != Connectivity.DIRECT) {
                                 Text("Sending files needs a direct connection.", style = MaterialTheme.typography.bodySmall,
@@ -158,26 +181,34 @@ fun GossipHome(
                         }
                     }
                 }
-            } else if (paused) {
-                HomePrompt("Sync paused", "Resume sync", height, onTogglePause)
+            }
+            if (wide) {
+                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    Column(Modifier.weight(1.5f)) { Remote() }
+                    Column(Modifier.weight(1f)) { LocalControls(myDeviceType, permissionHint, onOpen) }
+                }
             } else {
-                HomePrompt("Connect your first device", "Pair a device", height) { onOpen(SettingsPage.DEVICES) }
-            }
-            val localName = when {
-                Build.MODEL.startsWith("Pixel") -> "This Pixel"
-                myDeviceType == DeviceType.ANDROID_PHONE -> "This phone"
-                else -> "This tablet"
-            }
-            Text(localName, Modifier.padding(start = 4.dp, top = 24.dp, bottom = 12.dp),
-                style = MaterialTheme.typography.titleMedium, color = colors.onSurfaceVariant)
-            SettingsGroup {
-                LocalRow("Clipboard history", Icons.Default.ContentPaste) { onOpen(SettingsPage.CLIPBOARD_HISTORY) }
-                HorizontalDivider(Modifier.padding(start = 60.dp), color = colors.outlineVariant)
-                LocalRow("Permissions", Icons.Default.Shield, permissionHint) { onOpen(SettingsPage.PERMISSIONS) }
-                HorizontalDivider(Modifier.padding(start = 60.dp), color = colors.outlineVariant)
-                LocalRow("Sync settings", Icons.Default.Tune) { onOpen(SettingsPage.FEATURES) }
+                Remote()
+                Spacer(Modifier.height(24.dp))
+                LocalControls(myDeviceType, permissionHint, onOpen)
             }
         }
+    }
+}
+
+@Composable
+private fun LocalControls(type: DeviceType, permissionHint: String?, onOpen: (SettingsPage) -> Unit) {
+    val localName = when {
+        Build.MODEL.startsWith("Pixel") -> "This Pixel"
+        type == DeviceType.ANDROID_PHONE -> "This phone"
+        else -> "This tablet"
+    }
+    Text(localName, Modifier.padding(start = 4.dp, bottom = 12.dp),
+        style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary)
+    SettingsGroup {
+        SettingsMenuRow("Clipboard history", icon = Icons.Default.ContentPaste) { onOpen(SettingsPage.CLIPBOARD_HISTORY) }
+        SettingsMenuRow("Permissions", icon = Icons.Default.Shield, hint = permissionHint) { onOpen(SettingsPage.PERMISSIONS) }
+        SettingsMenuRow("Sync settings", icon = Icons.Default.Tune) { onOpen(SettingsPage.FEATURES) }
     }
 }
 
@@ -215,12 +246,15 @@ private fun ConnectionLine(route: Connectivity, state: ConnectionState, paused: 
 
 @Composable
 private fun HomePrompt(title: String, action: String, height: Dp, onClick: () -> Unit) {
-    Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.fillMaxWidth().heightIn(min = height).padding(20.dp),
+    Surface(shape = MaterialTheme.shapes.extraLargeIncreased, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.fillMaxWidth().heightIn(min = height).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Text(title, style = MaterialTheme.typography.headlineSmall)
+            MandoCursor(Modifier.size(80.dp))
             Spacer(Modifier.height(16.dp))
-            Button(onClick = onClick) { Text(action) }
+            Text(title, style = MaterialTheme.typography.headlineSmallEmphasized,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(16.dp))
+            PrimaryAction(action, onClick = onClick)
         }
     }
 }
@@ -239,47 +273,50 @@ internal fun Modifier.padDots(ink: Color) = drawBehind {
 @Composable
 private fun TrackpadCard(online: Boolean, height: Dp, onOpen: (Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val dark = isSystemInDarkTheme()
-    val base = if (!online) colors.surfaceContainer else if (dark) colors.primary else colors.primaryContainer
-    val ink = if (!online) colors.onSurfaceVariant else if (dark) colors.onPrimary else colors.onPrimaryContainer
+    val motion = MaterialTheme.motionScheme
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.88f else 1f, motion.fastSpatialSpec(), label = "cursor")
+    val base by animateColorAsState(if (online) colors.primaryContainer else colors.surfaceContainer,
+        motion.fastEffectsSpec(), label = "pad")
+    val ink = if (online) colors.onPrimaryContainer else colors.onSurfaceVariant
     Box {
-        Surface(onClick = { onOpen(false) }, enabled = online, shape = RoundedCornerShape(28.dp),
-            color = base, contentColor = ink) {
-            Box(Modifier.fillMaxWidth().height(height).padDots(ink)) {
-                Icon(painterResource(R.drawable.ic_tile_mando), null, Modifier.align(Alignment.Center).size(68.dp))
-                Text("Trackpad", Modifier.align(Alignment.BottomStart).padding(start = 22.dp, bottom = 24.dp, end = 84.dp),
-                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        Surface(onClick = { onOpen(false) }, enabled = online, interactionSource = interactions,
+            shape = MaterialTheme.shapes.extraExtraLarge, color = base, contentColor = ink) {
+            Column(Modifier.fillMaxWidth().heightIn(min = height).padDots(ink).padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
+                Box(Modifier.height(height - 88.dp), contentAlignment = Alignment.Center) {
+                    MandoCursor(Modifier.size(height * 0.43f).graphicsLayer { scaleX = scale; scaleY = scale },
+                        if (online) colors.primary else colors.surfaceContainerHighest, if (online) colors.onPrimary else ink)
+                }
+                Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 8.dp, end = 96.dp),
+                    contentAlignment = Alignment.CenterStart) {
+                    Text("Trackpad", style = MaterialTheme.typography.headlineSmallEmphasized)
+                }
             }
         }
-        Surface(onClick = { onOpen(true) }, enabled = online, shape = RoundedCornerShape(18.dp),
-            color = ink, contentColor = base, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-            Icon(Icons.Default.Keyboard, "Keyboard", Modifier.size(52.dp).padding(12.dp))
+        FilledIconButton(onClick = { onOpen(true) }, enabled = online,
+            shapes = IconButtonDefaults.shapes(IconButtonDefaults.mediumRoundShape, IconButtonDefaults.mediumPressedShape),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).size(84.dp, 56.dp)) {
+            Icon(Icons.Default.Keyboard, "Keyboard", Modifier.size(28.dp))
         }
     }
 }
 
 @Composable
-private fun RemoteAction(label: String, icon: ImageVector, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun RemoteAction(
+    label: String, icon: ImageVector, enabled: Boolean, modifier: Modifier = Modifier,
+    shapes: ButtonShapes = ButtonDefaults.shapesFor(ButtonDefaults.MediumContainerHeight),
+    active: Boolean = false, onClick: () -> Unit
+) {
     val colors = MaterialTheme.colorScheme
-    Surface(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(20.dp), modifier = modifier.fillMaxWidth(),
-        color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer.copy(alpha = if (enabled) 1f else 0.5f)) {
-        Row(Modifier.heightIn(min = 60.dp).padding(8.dp), horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(22.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(label, style = MaterialTheme.typography.titleSmall)
-        }
-    }
-}
-
-@Composable
-private fun LocalRow(title: String, icon: ImageVector, hint: String? = null, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 64.dp)
-        .padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = colors.primary)
-        Text(title, Modifier.weight(1f).padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
-        if (hint != null) Text(hint, style = MaterialTheme.typography.labelMedium, color = warningInk)
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
+    FilledTonalButton(onClick = onClick, enabled = enabled, shapes = shapes,
+        modifier = modifier.fillMaxWidth().heightIn(min = ButtonDefaults.MediumContainerHeight),
+        contentPadding = PaddingValues(12.dp),
+        colors = if (active) ButtonDefaults.filledTonalButtonColors(colors.primary, colors.onPrimary)
+            else ButtonDefaults.filledTonalButtonColors()) {
+        Icon(icon, null, Modifier.size(22.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, style = MaterialTheme.typography.titleMediumEmphasized)
     }
 }

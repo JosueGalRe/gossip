@@ -3,6 +3,7 @@ package io.github.josuegalre.mando.ui
 
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -136,8 +137,8 @@ internal fun DeviceSettingsSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(device.deviceType.icon, null, tint = MaterialTheme.colorScheme.primary)
-                Text(device.deviceName, style = MaterialTheme.typography.titleLarge)
+                SettingsIcon(device.deviceType.icon)
+                Text(device.deviceName, style = MaterialTheme.typography.headlineSmallEmphasized)
             }
 
             FallbackHostField(text = fallbackText, onTextChange = { fallbackText = it }, onCommit = ::saveFallback)
@@ -190,7 +191,8 @@ private fun LocationSharing(device: TrustedDevice) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && !control.isPaused && Feature.FIND_DEVICE !in disabled) control.locationMac.compareAndSet(null, device.deviceId)
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.small)
+        .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
             Text("Share last location", style = MaterialTheme.typography.titleMedium)
             Text(

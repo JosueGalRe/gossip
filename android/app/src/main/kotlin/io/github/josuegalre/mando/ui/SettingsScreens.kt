@@ -8,26 +8,27 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -36,22 +37,15 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -68,6 +62,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -104,11 +100,12 @@ fun SettingsPageScaffold(
     Scaffold { padding ->
         Box(Modifier.fillMaxSize().padding(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 600.dp).fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
+                Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                    Text(title, style = MaterialTheme.typography.headlineSmall)
+                    Text(title, style = MaterialTheme.typography.headlineSmallEmphasized)
                 }
                 Column(
                     modifier = Modifier.weight(1f).fillMaxWidth()
@@ -124,25 +121,33 @@ fun SettingsPageScaffold(
 
 @Composable
 internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = MaterialTheme.colorScheme.onSurface) {
-        Column(content = content)
-    }
+    // Clip the outside once so optional rows don't need to know their position in the group.
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)),
+        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap), content = content)
 }
 
 @Composable
-fun SettingsMenuRow(title: String, subtitle: String, icon: ImageVector? = null, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) {
-            Icon(icon, null, Modifier.padding(end = 16.dp), tint = MaterialTheme.colorScheme.primary)
-        }
-        Column(Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+fun SettingsMenuRow(
+    title: String, subtitle: String? = null, icon: ImageVector? = null, hint: String? = null, onClick: () -> Unit
+) {
+    SegmentedListItem(
+        onClick = onClick,
+        modifier = Modifier.heightIn(min = if (subtitle == null) 64.dp else 76.dp),
+        shapes = ListItemDefaults.shapes(shape = MaterialTheme.shapes.small),
+        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        leadingContent = icon?.let { image -> { SettingsIcon(image) } },
+        supportingContent = (hint ?: subtitle)?.let { text ->
+            { Text(text, color = if (hint != null) warningInk else LocalContentColor.current) }
+        },
+        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) }
+    ) { Text(title, style = MaterialTheme.typography.titleMedium) }
+}
+
+@Composable
+internal fun SettingsIcon(icon: ImageVector) {
+    val colors = MaterialTheme.colorScheme
+    Icon(icon, null, Modifier.size(40.dp).background(colors.secondaryContainer, MaterialTheme.shapes.medium)
+        .padding(9.dp), tint = colors.onSecondaryContainer)
 }
 
 @Composable
@@ -151,11 +156,12 @@ internal fun SettingSwitch(
 ) {
     val action = if (onConfigure == null) Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChecked)
         else Modifier.clickable(onClick = onConfigure)
-    Row(Modifier.fillMaxWidth().then(action).padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainer)
+        .then(action).padding(start = 16.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (onConfigure != null) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.padding(end = 12.dp))
@@ -173,28 +179,31 @@ internal fun AppSettings(control: MandoControl, onOpen: (SettingsPage) -> Unit) 
     val phoneFiles by control.phoneFiles.collectAsState()
     val themes = ThemeSettings.getInstance(context)
     val accent by themes.accent.collectAsState()
-    SettingsGroup {
-        Text("Theme · ${accent.label}", Modifier.padding(start = 18.dp, top = 14.dp), style = MaterialTheme.typography.titleMedium)
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(24.dp))) {
+        Text("Theme · ${accent.label}", Modifier.padding(start = 18.dp, top = 14.dp), style = MaterialTheme.typography.titleMediumEmphasized)
+        Row(Modifier.fillMaxWidth().padding(10.dp).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
             Accent.entries.forEach { option ->
                 val brush = if (option == Accent.SYSTEM) {
                     Brush.sweepGradient(listOf(Accent.MINT.color, Accent.BLUE.color, Accent.PURPLE.color, Accent.ORANGE.color, Accent.MINT.color))
                 } else SolidColor(option.color)
-                Box(Modifier.size(48.dp).selectable(option == accent, role = Role.RadioButton) { themes.setAccent(option) }
-                    .semantics { contentDescription = "${option.label} theme" }.padding(5.dp)
-                    .then(if (option == accent) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
-                    .padding(4.dp).background(brush, CircleShape), contentAlignment = Alignment.Center) {
-                    if (option == accent) Icon(Icons.Default.Check, null, Modifier.size(18.dp), tint = option.ink)
+                val selected = option == accent
+                val radius by androidx.compose.animation.core.animateDpAsState(
+                    if (selected) 12.dp else 20.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "accent")
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(radius + 4.dp))
+                    .selectable(selected, role = Role.RadioButton) { themes.setAccent(option) }
+                    .semantics { contentDescription = "${option.label} theme" }.padding(4.dp)
+                    .background(brush, RoundedCornerShape(radius)), contentAlignment = Alignment.Center) {
+                    if (selected) Icon(Icons.Default.Check, null, Modifier.size(24.dp), tint = option.ink)
                 }
             }
         }
     }
     SettingsGroup {
-        SettingsMenuRow("Devices & pairing", "Manage devices or pair with a QR or short code") { onOpen(SettingsPage.DEVICES) }
-        SettingsMenuRow("Sync settings", "Choose what this device shares") { onOpen(SettingsPage.FEATURES) }
-        SettingsMenuRow("Permissions", "Review access and background activity") { onOpen(SettingsPage.PERMISSIONS) }
-        SettingsMenuRow("Relay", "Connect across different networks") { onOpen(SettingsPage.RELAY) }
+        SettingsMenuRow("Devices & pairing", "Manage devices or add one", Icons.Default.Devices) { onOpen(SettingsPage.DEVICES) }
+        SettingsMenuRow("Sync settings", "Choose what this device shares", Icons.Default.Tune) { onOpen(SettingsPage.FEATURES) }
+        SettingsMenuRow("Permissions", "Access and background activity", Icons.Default.Shield) { onOpen(SettingsPage.PERMISSIONS) }
+        SettingsMenuRow("Relay", "Connect across networks", Icons.Default.Dns) { onOpen(SettingsPage.RELAY) }
     }
     SettingsGroup {
         SettingSwitch("Quiet notification", "Hide the sync icon from the status bar", quiet, control::setQuiet)
@@ -213,9 +222,10 @@ internal fun AppSettings(control: MandoControl, onOpen: (SettingsPage) -> Unit) 
             })
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val appName = stringResource(R.string.app_name)
             SettingsMenuRow("Quick Settings tile", "Pause or resume sync from Quick Settings") {
                 context.getSystemService(StatusBarManager::class.java)?.requestAddTileService(
-                    ComponentName(context, MandoTileService::class.java), context.getString(R.string.app_name),
+                    ComponentName(context, MandoTileService::class.java), appName,
                     android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_tile_mando), context.mainExecutor
                 ) { }
             }
@@ -353,7 +363,7 @@ internal fun NotificationSettingsContent(
             0 -> "All apps allowed"
             1 -> "1 app blocked"
             else -> "${blocked.size} apps blocked"
-        }, Icons.Default.Notifications, openApps)
+        }, Icons.Default.Notifications, onClick = openApps)
     }
     when {
         !enabled -> Text("Turn on sync notifications to test forwarding.")
@@ -364,7 +374,7 @@ internal fun NotificationSettingsContent(
         }
         else -> {
             Text("Send a test alert, then check your connected devices.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FilledTonalButton(onClick = sendTest, modifier = Modifier.fillMaxWidth()) { Text("Send test notification") }
+            PrimaryAction("Send test notification", onClick = sendTest)
         }
     }
 }
@@ -426,25 +436,16 @@ fun ColumnScope.NotificationAppsContent() {
         Text(if (all.isEmpty()) "No apps available." else "No matching apps.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    LazyColumn(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(24.dp))
-        .background(MaterialTheme.colorScheme.surfaceContainer)) {
-        items(shown, key = { it.packageName }) { app ->
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        itemsIndexed(shown, key = { _, app -> app.packageName }) { index, app ->
             val allowed = app.packageName !in blocked
-            Row(
-                modifier = Modifier.fillMaxWidth().toggleable(allowed, role = Role.Switch) {
-                    settings.setAllowed(app.packageName, it)
-                }.padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AppIcon(app.packageName)
-                Text(
-                    app.label,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
-                )
-                Switch(checked = allowed, onCheckedChange = null)
-            }
+            SegmentedListItem(
+                shapes = ListItemDefaults.segmentedShapes(index, shown.size),
+                modifier = Modifier.toggleable(allowed, role = Role.Switch) { settings.setAllowed(app.packageName, it) },
+                leadingContent = { AppIcon(app.packageName) },
+                trailingContent = { Switch(checked = allowed, onCheckedChange = null) }
+            ) { Text(app.label, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
     }
 }
@@ -475,7 +476,7 @@ fun ColumnScope.ClipboardHistoryContent(onCopy: (io.github.josuegalre.mando.feat
 
     if (!enabled) {
         Text("History is off. Turn it on to keep future copies on this device.")
-        androidx.compose.material3.Button(onClick = { store.setEnabled(true) }) { Text("Turn on history") }
+        PrimaryAction("Turn on history") { store.setEnabled(true) }
         return
     }
     OutlinedTextField(
@@ -483,9 +484,15 @@ fun ColumnScope.ClipboardHistoryContent(onCopy: (io.github.josuegalre.mando.feat
         leadingIcon = { Icon(Icons.Default.Search, null) }, shape = RoundedCornerShape(20.dp),
         singleLine = true, modifier = Modifier.fillMaxWidth()
     )
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         HistoryFilter.entries.forEach { option ->
-            FilterChip(selected = filter == option, onClick = { filter = option }, label = { Text(option.title) })
+            ToggleButton(checked = filter == option, onCheckedChange = { filter = option },
+                shapes = when (option) {
+                    HistoryFilter.ALL -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    HistoryFilter.IMAGES -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                    HistoryFilter.FAVORITES -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                }) { Text(option.title) }
         }
     }
     val shown = remember(entries, query, filter) {
@@ -617,28 +624,43 @@ data class PermissionItem(
 fun ColumnScope.PermissionChecklist(items: List<PermissionItem>) {
     Text("Allow access for the features you use.", style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
-    SettingsGroup {
-        items.sortedBy { it.granted || it.onEnable == null }.forEachIndexed { index, item ->
-            if (index > 0) androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(item.icon, contentDescription = null,
-                    tint = when {
-                        item.granted -> MaterialTheme.colorScheme.primary
-                        item.onEnable != null -> warningInk
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                    Text(item.title, style = MaterialTheme.typography.titleSmall)
-                    Text(item.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                when {
-                    item.granted -> Text("Allowed", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    item.onEnable != null -> androidx.compose.material3.FilledTonalButton(onClick = item.onEnable) { Text(item.actionLabel) }
-                    else -> Text("Unavailable", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+    BoxWithConstraints {
+        val stack = maxWidth < 328.dp || LocalDensity.current.fontScale > 1.25f
+        SettingsGroup {
+            items.sortedBy { it.granted || it.onEnable == null }.forEach { item ->
+                PermissionRow(item, stack)
             }
         }
     }
     BackgroundHealthContent()
+}
+
+@Composable
+private fun PermissionRow(item: PermissionItem, stack: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    @Composable
+    fun Status() {
+        when {
+            item.granted -> Text("Allowed", style = MaterialTheme.typography.labelLarge, color = colors.primary)
+            item.onEnable != null -> FilledTonalButton(onClick = item.onEnable, shapes = ButtonDefaults.shapes()) {
+                Text(item.actionLabel)
+            }
+            else -> Text("Unavailable", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+        }
+    }
+    Row(Modifier.fillMaxWidth().background(colors.surfaceContainer, MaterialTheme.shapes.small)
+        .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = if (stack) Alignment.Top else Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(item.icon, contentDescription = null, tint = when {
+            item.granted -> colors.primary
+            item.onEnable != null -> warningInk
+            else -> colors.onSurfaceVariant
+        })
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(item.title, style = MaterialTheme.typography.titleMedium)
+            Text(item.detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            if (stack) Status()
+        }
+        if (!stack) Status()
+    }
 }

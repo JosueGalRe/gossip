@@ -13,14 +13,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Password
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,13 +27,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.josuegalre.mando.service.SyncForegroundService
 import io.github.josuegalre.mando.transport.TransportManager
 import io.github.josuegalre.mando.transport.TransportManager.CodePairingEvent
+import io.github.josuegalre.mando.ui.PrimaryAction
 import io.github.josuegalre.mando.ui.SettingsGroup
 import io.github.josuegalre.mando.ui.SettingsMenuRow
 import io.github.josuegalre.mando.ui.SettingsPageScaffold
@@ -132,7 +129,7 @@ class CodePairActivity : ComponentActivity() {
                 PairingProgress("Starting sync…")
                 return@SettingsPageScaffold
             }
-            Crossfade(screen, animationSpec = tween(160), label = "pairing") { s ->
+            Crossfade(screen, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(), label = "pairing") { s ->
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     when (s) {
                         CodeScreen.Choose -> {
@@ -162,15 +159,15 @@ class CodePairActivity : ComponentActivity() {
                             }
                             Text("Enter the code shown on the new device.")
                             PairingCodeField(typed, { pairing.typed = it }, numeric = false, valid = valid, onSubmit = ::submit)
-                            Button(onClick = ::submit, enabled = valid, modifier = Modifier.fillMaxWidth()) { Text("Pair device") }
+                            PrimaryAction("Pair device", enabled = valid, onClick = ::submit)
                         }
                         CodeScreen.Searching -> {
                             PairingProgress("Looking for the new device…")
                             TextButton(onClick = { finish() }) { Text("Close") }
                         }
                         is CodeScreen.Paired -> {
-                            Text("Paired with ${s.name}", style = MaterialTheme.typography.titleLarge)
-                            Button(onClick = { finish() }, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+                            Text("Paired with ${s.name}", style = MaterialTheme.typography.headlineSmallEmphasized)
+                            PrimaryAction("Done") { finish() }
                         }
                         is CodeScreen.Failed -> PairingFailure(s.reason) { pairing.choose() }
                     }

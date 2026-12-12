@@ -6,26 +6,24 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import io.github.josuegalre.mando.crypto.TrustedDevicesStore
 import io.github.josuegalre.mando.transport.TransportManagerHolder
 import io.github.josuegalre.mando.ui.MainActivity
+import io.github.josuegalre.mando.ui.SettingsIcon
 import io.github.josuegalre.mando.ui.icon
 import io.github.josuegalre.mando.ui.theme.ConnectTheme
 
@@ -52,25 +50,28 @@ class ShareToDeviceActivity : ComponentActivity() {
                         unavailable -> "No connected devices"
                         uris.size == 1 -> "Send file to"
                         else -> "Send ${uris.size} files to"
-                    }) },
+                    }, style = MaterialTheme.typography.headlineSmallEmphasized) },
                     text = {
                         if (unavailable) {
                             Text("Open Mando to check sync and reconnect, then share again.")
-                        } else LazyColumn {
-                            items(devices, key = { it.deviceId }) { device ->
-                                Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Send") {
-                                    val send = FileTransferHolder.sendUri
-                                    if (send == null || transport?.connectedDeviceIds?.value?.contains(device.deviceId) != true ||
-                                        !store.isTrusted(device.deviceId)) {
-                                        Toast.makeText(this@ShareToDeviceActivity, "Device disconnected", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        uris.forEach { send(device.deviceId, it) }
-                                        Toast.makeText(this@ShareToDeviceActivity, "Offered to ${device.deviceName}", Toast.LENGTH_SHORT).show()
+                        } else LazyColumn(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                            itemsIndexed(devices, key = { _, device -> device.deviceId }) { index, device ->
+                                SegmentedListItem(
+                                    shapes = ListItemDefaults.segmentedShapes(index, devices.size),
+                                    modifier = Modifier.semantics { onClick(label = "Send", action = null) },
+                                    leadingContent = { SettingsIcon(device.deviceType.icon) },
+                                    onClick = {
+                                        val send = FileTransferHolder.sendUri
+                                        if (send == null || transport?.connectedDeviceIds?.value?.contains(device.deviceId) != true ||
+                                            !store.isTrusted(device.deviceId)) {
+                                            Toast.makeText(this@ShareToDeviceActivity, "Device disconnected", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            uris.forEach { send(device.deviceId, it) }
+                                            Toast.makeText(this@ShareToDeviceActivity, "Offered to ${device.deviceName}", Toast.LENGTH_SHORT).show()
+                                        }
+                                        finish()
                                     }
-                                    finish()
-                                }.padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                    Icon(device.deviceType.icon, null, tint = MaterialTheme.colorScheme.primary)
+                                ) {
                                     Text(device.deviceName, style = MaterialTheme.typography.titleMedium)
                                 }
                             }

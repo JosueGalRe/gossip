@@ -31,7 +31,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.NoPhotography
-import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -61,6 +61,7 @@ import com.google.zxing.qrcode.QRCodeReader
 import io.github.josuegalre.mando.crypto.IdentityKeyStore
 import io.github.josuegalre.mando.crypto.TrustedDevicesStore
 import io.github.josuegalre.mando.service.SyncForegroundService
+import io.github.josuegalre.mando.ui.PrimaryAction
 import io.github.josuegalre.mando.ui.SettingsPageScaffold
 import io.github.josuegalre.mando.ui.theme.ConnectTheme
 import io.github.josuegalre.mando.util.Log
@@ -165,21 +166,19 @@ class QRScanActivity : ComponentActivity() {
                             retry -> "Allow camera access to scan the code on your other device."
                             else -> "In Android settings, choose Permissions → Camera to allow scanning."
                         })
-                        Button(onClick = {
+                        PrimaryAction(when {
+                            cameraFailed -> "Retry camera"
+                            retry -> "Allow camera"
+                            else -> "Open app settings"
+                        }) {
                             when {
                                 cameraFailed -> cameraFailed = false
                                 retry -> requestCameraPermission.launch(Manifest.permission.CAMERA)
                                 else -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
                             }
-                        }, modifier = Modifier.fillMaxWidth()) {
-                            Text(when {
-                                cameraFailed -> "Retry camera"
-                                retry -> "Allow camera"
-                                else -> "Open app settings"
-                            })
                         }
                     }
-                    OutlinedButton(onClick = { switchToCodePairing() }, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { switchToCodePairing() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
                         Text("Pair with a code instead")
                     }
                 }

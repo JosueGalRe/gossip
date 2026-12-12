@@ -19,7 +19,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Keyboard
@@ -29,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInteropFilter
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,9 +35,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import io.github.josuegalre.mando.R
 import io.github.josuegalre.mando.crypto.IdentityKeyStore
 import io.github.josuegalre.mando.transport.TransportManagerHolder
+import io.github.josuegalre.mando.ui.MandoCursor
+import io.github.josuegalre.mando.ui.connectedKeyShape
 import io.github.josuegalre.mando.ui.padDots
 import io.github.josuegalre.mando.ui.theme.ConnectTheme
 import io.github.josuegalre.mando.ui.theme.warningInk
@@ -131,24 +130,29 @@ class TrackpadActivity : ComponentActivity() {
     @Composable
     private fun Trackpad(name: String) {
         val colors = MaterialTheme.colorScheme
-        Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 12.dp)) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        Column(Modifier.safeDrawingPadding().imePadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { finish() }, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                }
                 Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleLarge)
-                FilledTonalIconButton(onClick = ::showKeyboard) { Icon(Icons.Default.Keyboard, "Keyboard") }
+                    style = MaterialTheme.typography.titleLargeEmphasized)
+                FilledIconButton(onClick = ::showKeyboard, shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.width(64.dp)) { Icon(Icons.Default.Keyboard, "Keyboard") }
             }
             problem?.let {
                 Text(it, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = warningInk,
                     style = MaterialTheme.typography.bodyMedium)
             }
-            Surface(Modifier.weight(1f).fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = colors.surfaceContainer) {
+            Surface(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
+                shape = MaterialTheme.shapes.extraExtraLarge, color = colors.surfaceContainer) {
                 BoxWithConstraints(Modifier.padDots(colors.primary).pointerInteropFilter(onTouchEvent = ::onPadTouch)
                     .semantics { contentDescription = "Trackpad" }, contentAlignment = Alignment.Center) {
                     if (maxHeight > 180.dp) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(painterResource(R.drawable.ic_tile_mando), null, Modifier.size(56.dp), tint = colors.primary)
-                            Text("Tap to click · Slide to move", style = MaterialTheme.typography.bodyMedium)
+                        Column(Modifier.padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MandoCursor(Modifier.size(72.dp), colors.primaryContainer, colors.onPrimaryContainer)
+                            Text("Tap to click · Slide to move", style = MaterialTheme.typography.titleMediumEmphasized)
                             Text("Two fingers to scroll or right-click", style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant)
                             Text("Double-tap and hold to drag", style = MaterialTheme.typography.bodySmall,
@@ -161,11 +165,13 @@ class TrackpadActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 if (intent.getBooleanExtra(EXTRA_KEYBOARD, false)) input.post { showKeyboard() }
             }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly) {
-                for ((label, key) in keys) {
-                    IconButton(onClick = { sender?.key(key) }, modifier = Modifier.semantics { contentDescription = key }) {
-                        Text(label, style = MaterialTheme.typography.titleMedium, color = colors.primary)
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween, Alignment.CenterHorizontally)) {
+                keys.forEachIndexed { index, (label, key) ->
+                    FilledTonalButton(onClick = { sender?.key(key) }, shapes = connectedKeyShape(index, keys.size),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).semantics { contentDescription = key },
+                        contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        Text(label, style = MaterialTheme.typography.titleMediumEmphasized)
                     }
                 }
             }

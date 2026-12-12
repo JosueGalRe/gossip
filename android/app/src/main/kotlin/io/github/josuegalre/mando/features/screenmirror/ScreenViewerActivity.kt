@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Square
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface as ControlBar
 import androidx.compose.ui.Modifier
@@ -153,17 +154,21 @@ class ScreenViewerActivity : ComponentActivity(), ScreenViewerSession.Listener, 
                 ConnectTheme {
                     ControlBar(color = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface) {
                         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            IconButton(onClick = { session?.sendControl(ScrcpyControl.keyPress(ScrcpyControl.KEY_BACK)) }) {
+                            val shapes = IconButtonDefaults.shapes()
+                            IconButton(shapes = shapes, onClick = { session?.sendControl(ScrcpyControl.keyPress(ScrcpyControl.KEY_BACK)) }) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                             }
-                            IconButton(onClick = { session?.sendControl(ScrcpyControl.keyPress(ScrcpyControl.KEY_HOME)) }) {
+                            IconButton(shapes = shapes, onClick = { session?.sendControl(ScrcpyControl.keyPress(ScrcpyControl.KEY_HOME)) }) {
                                 Icon(Icons.Default.Circle, "Home")
                             }
-                            IconButton(onClick = { session?.sendControl(ScrcpyControl.keyPress(ScrcpyControl.KEY_APP_SWITCH)) }) {
+                            IconButton(shapes = shapes, onClick = { session?.sendControl(ScrcpyControl.keyPress(ScrcpyControl.KEY_APP_SWITCH)) }) {
                                 Icon(Icons.Default.Square, "Recents")
                             }
-                            IconButton(onClick = ::toggleKeyboard) { Icon(Icons.Default.Keyboard, "Keyboard") }
-                            FilledTonalIconButton(onClick = { finish() }) { Icon(Icons.Default.Close, "Stop mirroring") }
+                            FilledTonalIconButton(shapes = shapes, onClick = ::toggleKeyboard) { Icon(Icons.Default.Keyboard, "Keyboard") }
+                            FilledTonalIconButton(shapes = shapes, onClick = { finish() },
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
+                            ) { Icon(Icons.Default.Close, "Stop mirroring") }
                         }
                     }
                 }

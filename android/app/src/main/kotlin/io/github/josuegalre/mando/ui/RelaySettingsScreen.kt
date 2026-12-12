@@ -1,6 +1,7 @@
 // Modified for Mando from vmd1/gossip.
 package io.github.josuegalre.mando.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -131,8 +132,9 @@ fun ColumnScope.RelaySettingsContent(settings: RelaySettings, state: RelayUiStat
     SettingsGroup {
         SettingSwitch("Use relay", "Stay connected across networks. Mando prefers a local connection.",
             enabled, settings::setEnabled)
-        Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Icon(Icons.Default.Dns, null, tint = colors.primary)
+        Row(Modifier.fillMaxWidth().background(colors.surfaceContainer, MaterialTheme.shapes.small)
+            .padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            SettingsIcon(Icons.Default.Dns)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     if (enabled && status == null) "Waiting for sync"
@@ -156,6 +158,7 @@ fun ColumnScope.RelaySettingsContent(settings: RelaySettings, state: RelayUiStat
             value = text, onValueChange = { draft = it.takeUnless { address -> address == customUrl } },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Custom address") }, placeholder = { Text("wss://relay.example.com") },
+            shape = MaterialTheme.shapes.large,
             supportingText = { Text(error ?: "Leave blank to use the directory. Mando keeps the last address for offline use.") },
             singleLine = true, isError = error != null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),

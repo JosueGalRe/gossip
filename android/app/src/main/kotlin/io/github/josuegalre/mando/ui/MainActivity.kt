@@ -17,7 +17,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -317,6 +316,8 @@ class MainActivity : ComponentActivity() {
      *  pick up and mirror, without needing a real third-party app to trigger one.
      *  Uses a fixed notification ID so repeated taps replace rather than stack. */
     private fun postTestNotification() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val channelId = "connect_test"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(android.app.NotificationManager::class.java)
@@ -582,7 +583,7 @@ fun ConnectHomeScreen(
         }
     }
 
-    Crossfade(path.lastOrNull(), animationSpec = tween(160), label = "page") { page ->
+    Crossfade(path.lastOrNull(), animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(), label = "page") { page ->
         if (page != null) {
             SettingsScreen(page)
             return@Crossfade

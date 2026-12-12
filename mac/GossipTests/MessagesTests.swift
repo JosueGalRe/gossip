@@ -81,15 +81,6 @@ final class MessagesTests: XCTestCase {
     }
 }
 
-final class MessagesLauncherTests: XCTestCase {
-    func testMessagesLauncherIsItsOwnApp() {
-        let installer = LauncherInstaller.messages()
-        XCTAssertEqual(installer.launcherName, "Gossip Messages.app")
-        XCTAssertEqual(installer.title, "Gossip Messages")
-        XCTAssertNotEqual(installer.launcherBundleIdentifier, LauncherInstaller().launcherBundleIdentifier)
-    }
-}
-
 final class ContactsTests: XCTestCase {
     private let ann = PhoneContact(id: "1", name: "Ann Lee", numbers: ["+44 7700 900123"])
     private let bob = PhoneContact(id: "2", name: "Bob Stone", numbers: ["07911 123456", "+1 555 010 9999"])

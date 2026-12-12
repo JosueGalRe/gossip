@@ -18,7 +18,7 @@ enum RelayStatusText {
 
     private static func hint(for code: String) -> String? {
         switch code {
-        case "upgrade_required": return "The relay needs a newer version of Gossip"
+        case "upgrade_required": return "The relay needs a newer version of Mando"
         case "denied", "join_failed": return "The relay refused this device — retrying"
         case "disabled": return "The relay is switched off by its operator"
         default: return nil

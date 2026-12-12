@@ -37,5 +37,6 @@ final class DNDSyncManagerTests: XCTestCase {
         // Not connected, so reportState's send() will silently fail internally, but the
         // URL itself should still be recognized/parsed as a valid dnd URL.
         XCTAssertTrue(manager.handleIncomingURL(URL(string: "connect://dnd?state=on")!))
+        XCTAssertTrue(manager.handleIncomingURL(URL(string: "mando://dnd?state=off")!))
     }
 }

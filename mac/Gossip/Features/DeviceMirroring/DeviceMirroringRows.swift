@@ -1,6 +1,6 @@
 import Foundation
 
-/// One line of the Gossip Mirroring window.
+/// One line of the Screen Mirroring window.
 struct MirrorRow: Equatable, Identifiable {
     let id: String
     let name: String

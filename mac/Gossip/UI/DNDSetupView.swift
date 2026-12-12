@@ -20,7 +20,7 @@ struct DNDSetupView: View {
 
                 Text(
                     "macOS doesn't let apps read or change Focus/Do Not Disturb state " +
-                    "directly. Gossip bridges this through the Shortcuts app instead. " +
+                    "directly. Mando bridges this through the Shortcuts app instead. " +
                     "Create the four Shortcuts below, exactly as named — this only " +
                     "needs to be done once."
                 )
@@ -36,14 +36,14 @@ struct DNDSetupView: View {
                     detail: "Shortcuts → Automation → “+” → “When Focus is turned on” " +
                         "(any Focus) → Action: “Open URL”"
                 )
-                urlBlock("connect://dnd?state=on")
+                urlBlock("mando://dnd?state=on")
 
                 shortcutStep(
                     title: "Automation 2",
                     detail: "Shortcuts → Automation → “+” → “When Focus is turned off” " +
                         "→ Action: “Open URL”"
                 )
-                urlBlock("connect://dnd?state=off")
+                urlBlock("mando://dnd?state=off")
 
                 Text(
                     "For both automations, turn off “Ask Before Running” so they fire " +

@@ -10,14 +10,14 @@ object TrackpadStatus {
     const val SLOT = "trackpad.status"
 
     fun problem(macName: String, connected: Boolean, status: JsonElement?): String? {
-        if (!connected) return "$macName isn't connected. Check that Gossip is running on it and on the same network."
+        if (!connected) return "$macName isn't connected. Check that Mando is running on it and on the same network."
         val s = status as? JsonObject
-            ?: return "Can't tell whether $macName accepts trackpad input. Update Gossip on the Mac."
+            ?: return "Can't tell whether $macName accepts trackpad input. Update Mando on the Mac."
         if (s["enabled"]?.jsonPrimitive?.booleanOrNull == false) {
-            return "“Phone as trackpad & keyboard” is turned off on $macName. Turn it on in Gossip → Settings on the Mac."
+            return "“Phone as trackpad & keyboard” is turned off on $macName. Turn it on in Mando → Settings on the Mac."
         }
         if (s["accessibility"]?.jsonPrimitive?.booleanOrNull == false) {
-            return "Gossip on $macName needs the Accessibility permission: System Settings → Privacy & Security → Accessibility."
+            return "Mando on $macName needs the Accessibility permission: System Settings → Privacy & Security → Accessibility."
         }
         return null
     }

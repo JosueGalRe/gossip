@@ -30,7 +30,7 @@ struct OnboardingView: View {
         VStack(alignment: .leading, spacing: 16) {
             ProgressView(value: Double(step.rawValue + 1), total: Double(Step.allCases.count))
 
-            Text("Set up Gossip")
+            Text("Set up Mando")
                 .font(.title2)
                 .bold()
 
@@ -94,8 +94,8 @@ struct OnboardingView: View {
             status: bluetoothStatusText,
             isGood: CBManager.authorization == .allowedAlways,
             detail: "Detects nearby trusted devices (e.g. for Lock-on-Leave). macOS will " +
-                "prompt for this automatically the first time Gossip scans — if you " +
-                "missed it, allow Bluetooth for Gossip in System Settings → Privacy & " +
+                "prompt for this automatically the first time Mando scans — if you " +
+                "missed it, allow Bluetooth for Mando in System Settings → Privacy & " +
                 "Security → Bluetooth."
         )
 
@@ -103,7 +103,7 @@ struct OnboardingView: View {
             title: "Notifications",
             status: notificationStatusText,
             isGood: notificationStatus == .authorized,
-            detail: "Lets Gossip show status alerts.",
+            detail: "Lets Mando show status alerts.",
             action: notificationStatus == .denied ? onOpenNotificationSettings : nil,
             actionLabel: "Open Notification Settings…"
         )

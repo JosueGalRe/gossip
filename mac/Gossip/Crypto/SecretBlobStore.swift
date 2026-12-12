@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Security
 
 /// Where a small secret blob (the identity keys, the trust roster) lives: the login Keychain when this build has a team
@@ -83,18 +83,35 @@ struct KeychainBlobStore: SecretBlobStore {
         lookup[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
         var status = SecItemCopyMatching(lookup as CFDictionary, &result)
-        // A nil answer makes the caller create a new identity (and every device would have to pair again), so a
-        // transient failure, such as a Keychain still locked right after login, is retried before giving up.
-        for _ in 0..<5 where status != errSecSuccess && status != errSecItemNotFound {
+        // Retry a temporarily unavailable Keychain at login, never a rejected access prompt.
+        for _ in 0..<5 where status == errSecNotAvailable || status == errSecInteractionNotAllowed {
             Thread.sleep(forTimeInterval: 1)
             status = SecItemCopyMatching(lookup as CFDictionary, &result)
         }
-        if status == errSecSuccess, let data = result as? Data { return data }
-        if status != errSecItemNotFound {
-            gossipError("Gossip: Keychain read of \(account) failed (\(status)); using the file")
+        do {
+            if let data = try Self.keychainData(status: status, result: result) { return data }
+        } catch {
+            gossipError("Mando: Keychain read of \(account) failed (\(status)); stopping before writing new keys")
+            if Thread.isMainThread {
+                let alert = NSAlert()
+                alert.messageText = "Mando couldn’t read your login keychain."
+                alert.informativeText = "Unlock the keychain and reopen Mando. Allow access to your existing items to keep your pairings."
+                alert.addButton(withTitle: "Quit")
+                alert.runModal()
+            }
+            exit(EXIT_FAILURE)
         }
         guard let data = legacyFile.read() else { return nil }
         if write(data) { NSLog("Gossip: moved \(account) from its file into the Keychain") }
+        return data
+    }
+
+    // Only a missing item permits migration or a new identity. A bundle ID change can prompt for access.
+    static func keychainData(status: OSStatus, result: CFTypeRef?) throws -> Data? {
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+        }
         return data
     }
 
@@ -103,7 +120,7 @@ struct KeychainBlobStore: SecretBlobStore {
         if status == errSecItemNotFound {
             var item = query
             item[kSecValueData as String] = data
-            item[kSecAttrLabel as String] = "Gossip \(account)"
+            item[kSecAttrLabel as String] = "Mando \(account)"
             status = SecItemAdd(item as CFDictionary, nil)
         }
         guard status == errSecSuccess else {

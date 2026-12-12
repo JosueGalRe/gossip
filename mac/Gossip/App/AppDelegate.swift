@@ -1,9 +1,7 @@
 import AppKit
 import ServiceManagement
 
-/// Lifecycle hooks that don't fit naturally into the SwiftUI `App`/`Scene`
-/// structure (e.g. ensuring the app never shows a Dock icon even if launched
-/// in a way that would otherwise trigger one).
+/// Lifecycle hooks for the menu-bar app and its independent windows.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Set by `ConnectApp` once its dependencies (in particular `DNDSyncManager`) exist,
     /// since app delegate creation (`@NSApplicationDelegateAdaptor`) and
@@ -11,17 +9,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var onOpenURLs: (([URL]) -> Void)?
 
     /// Held for the life of the app: a menu-bar app with no visible window is otherwise App Napped and its timers and
-    /// network reads throttled, and automatic/sudden termination is allowed, which looks like Gossip being killed in the background.
+    /// network reads throttled, and automatic/sudden termination is allowed.
     private var activity: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
         activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep, .automaticTerminationDisabled, .suddenTerminationDisabled],
                                                          reason: "Keeping paired devices connected")
         registerAsLoginItem()
     }
 
-    /// Opens at login, so paired devices (and the Droppy droplet) are connected without launching Gossip by hand. Only the
+    /// Opens at login, so paired devices (and the Droppy droplet) are connected without launching Mando by hand. Only the
     /// copy in /Applications registers, so a build run from Xcode's products folder never claims the login item.
     private func registerAsLoginItem() {
         guard Bundle.main.bundleURL.path.hasPrefix("/Applications/"), SMAppService.mainApp.status != .enabled else { return }
@@ -36,8 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
-    /// Handles `connect://...` URLs (see `DNDSyncManager`), e.g. opened by the
-    /// Shortcuts "When Focus is turned on/off" automations. Connect is a menu-bar app
+    /// Handles `mando://...` URLs and existing `connect://...` Shortcuts. Mando is a menu-bar app
     /// with no `WindowGroup` scene, so there's no SwiftUI `onOpenURL` to receive these
     /// directly — this app-delegate hook is the standard AppKit equivalent.
     func application(_ application: NSApplication, open urls: [URL]) {

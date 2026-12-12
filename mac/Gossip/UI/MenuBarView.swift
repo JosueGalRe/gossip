@@ -19,6 +19,7 @@ struct MenuBarView: View {
     @ObservedObject var featureSettings: FeatureSettings
     let clipboardSync: ClipboardSyncManager
     let messagesManager: MessagesManager
+    let showMirroring: () -> Void
 
     @State private var settingsWindow: SettingsWindow?
     @State private var deviceSettingsWindow: DeviceSettingsWindow?
@@ -89,13 +90,20 @@ struct MenuBarView: View {
             Divider()
 
             HStack {
-                Button("Quit Gossip") {
+                Button("Quit Mando") {
                     NSApplication.shared.terminate(nil)
                 }
                 Spacer()
+                if featureSettings.isEnabled(.screenMirroring) {
+                    Button(action: showMirroring) { Image(systemName: "rectangle.on.rectangle") }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Screen Mirroring")
+                        .help("Screen Mirroring…")
+                }
                 if featureSettings.isEnabled(.messages) {
                     Button { MessagesWindow.show(manager: messagesManager) } label: { Image(systemName: "message") }
                         .buttonStyle(.borderless)
+                        .accessibilityLabel("Messages")
                         .help("Messages…")
                 }
                 Button {
@@ -296,7 +304,7 @@ struct MenuBarView: View {
     }
 
     /// Starts on-device screen mirroring for `device`: negotiated over the mesh, streamed from the
-    /// phone over its WebSocket bridge, shown in Gossip's own window. See `ScreenMirrorController`.
+    /// phone over its WebSocket bridge, shown in Mando's own window. See `ScreenMirrorController`.
     private func startMirroring(for device: TrustedDevice) {
         screenMirrorController.start(deviceId: device.deviceId, deviceName: device.deviceName, transport: transportManager)
     }
@@ -311,7 +319,7 @@ struct MenuBarView: View {
     @ViewBuilder
     private var notificationsDisabledRow: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Notifications are disabled for Gossip")
+            Text("Notifications are disabled for Mando")
                 .foregroundStyle(.red)
                 .font(.callout)
             Button("Open Notification Settings…") {
@@ -501,7 +509,7 @@ struct PairingSheetView: View {
             case .idle:
                 Text("Preparing…")
             case .showingQR, .waitingForPhone:
-                Text("Scan with the Gossip app on your phone")
+                Text("Scan with Mando on your phone")
                     .font(.headline)
                 if let qrImage = pairingViewModel.qrImage {
                     Image(nsImage: qrImage)

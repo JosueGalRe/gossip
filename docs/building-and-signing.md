@@ -1,6 +1,6 @@
 # Building and signing
 
-How to build, test and sign Gossip, and how releases are made.
+How to build, test and sign Mando, and how releases are made.
 
 ## Prerequisites
 
@@ -27,7 +27,7 @@ xcodegen generate
 xcodebuild -project Gossip.xcodeproj -scheme Gossip -configuration Release -destination 'platform=macOS' build
 ```
 
-  - the output is `Gossip.app` (it contains the Gossip Mirroring launcher app)
+  - the output is `Mando.app` (`io.github.josuegalre.mando`). The Xcode project, scheme and Swift module are still named `Gossip`. Screen Mirroring and Messages run inside Mando.
   - re-run `xcodegen generate` after adding or removing files or editing `project.yml`
 - **Android**
 
@@ -79,7 +79,7 @@ xcodegen generate
   - `--generate-only` creates the files without touching your keychain
   - without the local file, builds fall back to ad-hoc signing and work, but permission grants reset on each build
   - Debug builds have Hardened Runtime switched off so the unit-test host can load its test bundle with this team-less identity; Release keeps it
-  - **Secrets are not in the Keychain.** The identity keys, trusted/revoked devices and relay topic are `0600` files under `~/Library/Application Support/Gossip/secrets/` (`SecretBlobStore.swift`). A self-signed app has no team ID, so any Keychain storage asked for the login password once per item and again per rebuild, and no access list avoids that without a paid Developer ID. The trade-off: any process running as your user can read these files, as it could an unrestricted Keychain item. An install upgraded from a release that used the Keychain starts with a new identity and has to be paired again
+  - **Keep the signing team consistent when upgrading.** Builds with a team ID use the login Keychain, including the existing `dev.vmd1.gossip.secrets` items. Without a team ID, Mando uses `0600` files in `~/Library/Application Support/Gossip/secrets/`. Switching to a team-signed build migrates those files into the Keychain. Switching back cannot read the Keychain identity.
   - for local development, a free Apple Development certificate carries a team ID that stays the same across builds, so Accessibility and Input Monitoring grants survive rebuilds:
     - add your Apple ID in Xcode (Settings > Accounts), select the Personal Team, then Manage Certificates > + > Apple Development
     - run `mac/scripts/use-apple-development-signing.sh` (it finds the certificate, reads the team ID, and rewrites `Signing.local.xcconfig`, keeping the old one as `.bak`; `--undo` restores it)
@@ -108,7 +108,7 @@ android/scripts/signing.sh generate     # creates a fresh keystore at ~/.gossip-
   - jobs
     - `version` — reads `VERSION` and refuses a version whose tag already exists
     - `android-release` — builds and signs the APK, then checks it was signed by the expected certificate
-    - `mac-release` — builds and signs `Gossip.app`, then checks the signature and version
+    - `mac-release` — signs `Mando.app`, checks its signature, bundle ID and version, and packages it as `Mando-Mac.zip`
     - `publish` — creates the GitHub Release (only on `main`)
   - versioning: `VERSION` holds `MAJOR.MINOR` (e.g. `1.1`); tag `v1.1`, title `Gossip 1.1 (YYYY-MM-DD)`
     - bump the minor for a normal release and the major for a wire-protocol break: every device must run the same version

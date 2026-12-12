@@ -1,9 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// The "Gossip Mirroring" window: every paired phone and tablet with its connection state and a Mirror /
-/// Stop button. Opened from the Gossip Mirroring launcher app (`connect://mirror`) and works on the same
-/// `ScreenMirrorController` as the menu-bar panel's mirror icon.
+/// The menu bar and `mando://mirror` share this window and the per-device mirror controls.
 struct DeviceMirroringView: View {
     @ObservedObject var trustedDevicesStore: TrustedDevicesStore
     @ObservedObject var transportManager: TransportManager
@@ -23,11 +21,11 @@ struct DeviceMirroringView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Gossip Mirroring").font(.title2.weight(.semibold))
+            Text("Screen Mirroring").font(.title2.weight(.semibold))
             Text("Choose a device to mirror its screen to this Mac.").foregroundStyle(.secondary).font(.callout)
 
             if !featureSettings.isEnabled(.screenMirroring) {
-                Text("Screen mirroring is turned off in Gossip's Settings.").foregroundStyle(.orange).font(.callout)
+                Text("Screen mirroring is turned off in Mando's Settings.").foregroundStyle(.orange).font(.callout)
             }
             if let error = screenMirrorController.lastError {
                 Text(error).foregroundStyle(.red).font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -35,7 +33,7 @@ struct DeviceMirroringView: View {
 
             if rows.isEmpty {
                 Spacer()
-                Text("No paired phones or tablets yet.\nPair one from Gossip's menu → Settings.")
+                Text("No paired phones or tablets yet.\nPair one from Mando → Settings.")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                 Spacer()
             } else {
@@ -102,14 +100,14 @@ final class DeviceMirroringWindow: NSWindow {
     init(rootView: DeviceMirroringView) {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 420, height: 380),
                    styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
-        title = "Gossip Mirroring"
+        title = "Screen Mirroring"
         isReleasedWhenClosed = false
         contentView = NSHostingView(rootView: rootView)
         center()
     }
 }
 
-/// Holds the single Gossip Mirroring window so repeated opens bring the same one forward.
+/// Repeated opens bring the same window forward.
 final class DeviceMirroringWindowBox {
     private var window: DeviceMirroringWindow?
 

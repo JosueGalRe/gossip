@@ -1,4 +1,4 @@
-// Shared signing config for Gossip and the Device Mirroring launcher.
+// Signing config for Mando.
 //
 // Accessibility and Input Monitoring grants (needed by Universal Control) are tied to the app's code
 // signature. Ad-hoc builds get a new signature on every build, so the grants reset each time. To keep

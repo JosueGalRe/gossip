@@ -119,7 +119,7 @@ final class RingManager: ObservableObject {
     private func showAlert() {
         let view = VStack(spacing: 12) {
             Image(systemName: "bell.and.waves.left.and.right.fill").font(.system(size: 32))
-            Text("Gossip is ringing this Mac").font(.headline)
+            Text("Mando is ringing this Mac").font(.headline)
             Text("A paired device asked this Mac to ring.").foregroundStyle(.secondary)
             Button("Stop") { [weak self] in self?.stopRinging() }.keyboardShortcut(.defaultAction)
         }.padding(24).frame(width: 300)

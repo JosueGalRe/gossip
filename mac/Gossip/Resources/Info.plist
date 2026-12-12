@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Gossip</string>
+	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -27,13 +27,13 @@
 	<key>NSHumanReadableCopyright</key>
 	<string></string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Gossip uses your local network to discover and communicate with your paired Android phone.</string>
+	<string>Mando uses your local network to discover and communicate with your paired Android phone.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Gossip uses Bluetooth to detect when your paired phone is physically nearby, for features like locking your Mac when it leaves range.</string>
+	<string>Mando uses Bluetooth to detect when your paired phone is nearby, so it can lock your Mac when the phone leaves range.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Gossip needs Location Services to join a nearby phone's Instant Hotspot automatically — this is a macOS requirement for any app that joins Wi-Fi networks programmatically, not something Gossip uses your location for.</string>
+	<string>macOS requires Location Services for Mando to join your phone's Instant Hotspot automatically.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Gossip needs Location Services to join a nearby phone's Instant Hotspot automatically — this is a macOS requirement for any app that joins Wi-Fi networks programmatically, not something Gossip uses your location for.</string>
+	<string>macOS requires Location Services for Mando to join your phone's Instant Hotspot automatically.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_gossip._tcp</string>
@@ -42,9 +42,10 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.connect.app.dnd</string>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>mando</string>
 				<string>connect</string>
 			</array>
 		</dict>

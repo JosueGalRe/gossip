@@ -49,7 +49,7 @@ object RelayStatusText {
     }
 
     private fun hint(code: String): String? = when (code) {
-        "upgrade_required" -> "The relay needs a newer version of Gossip"
+        "upgrade_required" -> "The relay needs a newer version of Mando"
         "denied", "join_failed" -> "The relay refused this device, retrying"
         "disabled" -> "The relay is switched off by its operator"
         else -> null

@@ -399,9 +399,7 @@ private struct ThreadRow: View {
     }
 }
 
-/// Opens the Messages window with its own Dock icon. Gossip itself is a menu-bar app with no Dock presence, so while the
-/// window is open the app becomes a regular one wearing the Messages icon (taken from the embedded "Gossip Messages"
-/// launcher), and goes back to being a menu-bar app when the window closes.
+/// Show Mando in the Dock while Messages is open, then return to the menu bar.
 enum MessagesWindow {
     private static var window: NSWindow?
     private static let closeObserver = CloseObserver()
@@ -409,17 +407,9 @@ enum MessagesWindow {
 
     private final class CloseObserver: NSObject, NSWindowDelegate {
         func windowWillClose(_ notification: Notification) {
-            // Back to a menu-bar app: no Dock icon, and the default icon again.
-            NSApp.applicationIconImage = nil
             NSApp.setActivationPolicy(.accessory)
             MessagesWindow.manager?.close()
         }
-    }
-
-    private static var icon: NSImage? {
-        let url = Bundle.main.sharedSupportURL?
-            .appendingPathComponent("\(LauncherInstaller.messagesLauncherName)/Contents/Resources/AppIcon.icns")
-        return url.flatMap { NSImage(contentsOf: $0) }
     }
 
     static func show(manager: MessagesManager) {
@@ -441,7 +431,6 @@ enum MessagesWindow {
         }
         manager.open() // also when the window is re-shown after being closed
         NSApp.setActivationPolicy(.regular)
-        if let icon { NSApp.applicationIconImage = icon }
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }

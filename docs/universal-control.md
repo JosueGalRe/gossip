@@ -4,8 +4,8 @@ Use your Mac's mouse and keyboard on a paired Android phone or tablet. Push the 
 
 ## Requirements
 
-- **Mac:** Gossip running, with **Accessibility** and **Input Monitoring** permission (see below)
-- **Android device:** [Shizuku running](setup-shizuku.md) and Gossip allowed in it
+- **Mac:** Mando running, with **Accessibility** and **Input Monitoring** permission (see below)
+- **Android device:** [Shizuku running](setup-shizuku.md) and Mando allowed in it
 - **Connection:** the device must be **directly** connected to the Mac on the same network
   - a device shown with a **blue** icon (reachable only through another device) cannot be controlled
 - **Switch:** Universal Control must be on in **Settings → Features** on the device, and in the Mac's **Settings…** (the Features list and the Universal Control section)
@@ -14,8 +14,8 @@ Use your Mac's mouse and keyboard on a paired Android phone or tablet. Push the 
 ## Set it up
 
 - grant the two Mac permissions
-  - **System Settings → Privacy & Security → Accessibility** and **Input Monitoring**: add or enable Gossip
-  - Gossip's Settings pane has buttons that open both
+  - **System Settings → Privacy & Security → Accessibility** and **Input Monitoring**: add or enable Mando
+  - Mando's Settings pane has buttons that open both
   - if the permission is missing, **Arrange Devices…** shows a banner saying input capture is not running
 - on the Mac open **Settings… → Universal Control → Arrange Devices…**
   - paired Android devices start on a **shelf** along the bottom
@@ -43,19 +43,19 @@ Use your Mac's mouse and keyboard on a paired Android phone or tablet. Push the 
 
 ## Good to know
 
-- **Cursor and keyboard on the device:** Gossip creates a virtual mouse and keyboard on the device when you cross, so Android shows a real cursor and hides the on-screen keyboard
+- **Cursor and keyboard on the device:** Mando creates a virtual mouse and keyboard on the device when you cross, so Android shows a real cursor and hides the on-screen keyboard
   - they stay for about 8 seconds after you leave, so crossing back is instant, then they are removed
   - the first crossing after being away takes a moment (about 0.8 s) while they are created
 - **Password fields:** macOS hides keystrokes in secure password fields from every app, so typing into them from the Mac does not work
 - **Pointer speed:** Android speeds the cursor up on its own depending on how fast you move
-  - Gossip asks the device where its real cursor is whenever you approach an edge that leads somewhere, so hand-back happens at the real edge
+  - Mando asks the device where its real cursor is whenever you approach an edge that leads somewhere, so hand-back happens at the real edge
 - **Safety nets:** the cursor returns to the Mac automatically if the session drops, when the Mac sleeps, locks or quits, or if you turn the feature off
 - **Layout:** your arrangement is saved and restored; Mac display changes are handled (a device that no longer touches a screen is moved back to the shelf)
 - **Direction:** Mac → Android only; controlling the Mac from an Android device is not possible
 
 ## If the mouse stutters
 
-- almost always Wi-Fi latency, not Gossip
+- almost always Wi-Fi latency, not Mando
   - macOS briefly steps off your Wi-Fi channel for AirDrop/Handoff (a feature called AWDL), which delays traffic for tens of milliseconds
   - some phones also let their Wi-Fi radio doze, which causes the same effect
 - things to try

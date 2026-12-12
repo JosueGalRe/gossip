@@ -6,18 +6,18 @@ Find your symptom, try the fixes in order. If nothing helps, see [Getting logs](
 
 - **Check the basics**
   - both devices are on the **same Wi-Fi or LAN** (not a guest network, not mobile data)
-  - Gossip is running on the Mac (menu bar) and sync is active in Mando on Android
+  - Mando is running on the Mac (menu bar) and sync is active on Android
   - Wi-Fi is on, and a VPN is not routing local traffic elsewhere
 - **Router blocks device-to-device traffic**
   - "client isolation", "AP isolation" and most guest networks stop devices talking to each other, and also block discovery
   - turn that setting off, or put both devices on the main network
 - **macOS Local Network permission**
-  - **System Settings → Privacy & Security → Local Network** → make sure Gossip is switched on
+  - **System Settings → Privacy & Security → Local Network** → make sure Mando is switched on
 - **Discovery works but the connection doesn't**
-  - restart Gossip on both devices
+  - restart Mando on both devices
   - toggle Wi-Fi off and on on the Android device
 - **Devices are on different networks**
-  - set a **Fallback IP** (for example a Tailscale address) in the Mac's device menu so Gossip dials it directly
+  - set a **Fallback IP** (for example a Tailscale address) in the Mac's device menu so Mando dials it directly
   - if you run both Android packages, only one can listen on port `7913`. Mando can advertise another port on the LAN, but a direct connection to the phone's fallback IP uses `7913`. Pause sync in the old app, then pause and resume Mando to reclaim the port.
 - **The icon is blue, not green**
   - blue means "reachable through another device only"; the features that need a direct link (Universal Control, screen mirroring) will not work until it turns green
@@ -28,7 +28,7 @@ Find your symptom, try the fixes in order. If nothing helps, see [Getting logs](
 - check the QR code is fully visible and the camera has permission (Android: allow the camera when asked)
 - make sure both devices are on the same network while pairing
 - confirm on **both** screens — an unconfirmed pairing times out
-- still failing: **Forget This Device…** on both sides, restart Gossip on both, then pair again
+- still failing: **Forget This Device…** on both sides, restart Mando on both, then pair again
 - a device you removed on purpose will not reconnect on its own — pair it again
 
 ## The Android side stops syncing in the background
@@ -43,10 +43,10 @@ Find your symptom, try the fixes in order. If nothing helps, see [Getting logs](
 - **Phone notifications don't show on the Mac**
   - Android: open **Permissions** in Mando and grant **Notification access** and **Show notifications**
   - check the app you expect is in the forwarded list (**Settings → Notifications → Forwarded apps**)
-  - Mac: click **Open Notification Settings…** in Gossip and allow notifications for Gossip
+  - Mac: click **Open Notification Settings…** in Mando and allow notifications for Mando
   - enable **Notifications** in **Sync settings** on Android and **Settings → Features** on the Mac
 - **Replies don't send**
-  - the original app has to be able to reply from a notification; if its notification has no reply field on the phone, Gossip cannot add one
+  - the original app has to be able to reply from a notification; if its notification has no reply field on the phone, Mando cannot add one
 - **Notifications are dropped silently**
   - on Android, without the **Post notifications** permission the system discards mirrored notifications without any error
 
@@ -76,7 +76,7 @@ Find your symptom, try the fixes in order. If nothing helps, see [Getting logs](
 - **Android 16 and newer:** [Shizuku](setup-shizuku.md) must be running and Mando allowed in it
 - **Android 10–15:** run `adb shell pm grant io.github.josuegalre.mando android.permission.WRITE_SECURE_SETTINGS` once (see [Setting up Shizuku](setup-shizuku.md#instant-hotspot-without-shizuku-android-1015))
 - run **Test Hotspot Methods** (setup screen, or **Settings → Instant Hotspot** on the phone) to see which method works on your phone
-- the Mac needs **Location Services** allowed for Gossip so it can join the hotspot automatically
+- the Mac needs **Location Services** allowed for Mando so it can join the hotspot automatically
 
 ## Screen mirroring
 
@@ -91,21 +91,21 @@ Find your symptom, try the fixes in order. If nothing helps, see [Getting logs](
 
 - **Dragging to the edge does nothing**
   - the device card in **Arrange Devices…** must say **Ready**; if it says **Connecting…** or shows an error, fix that first
-  - a banner at the top of **Arrange Devices…** means input capture is not running — see "Accessibility looks on but Gossip says it isn't" below
+  - a banner at the top of **Arrange Devices…** means input capture is not running — see "Accessibility looks on but Mando says it isn't" below
   - the device must be placed so one of its edges touches your Mac's screen, and you must push on the matching edge of the Mac
   - the device must be directly connected (green icon), with Shizuku running
 - **"Connecting…" then "device didn't respond"**
-  - the device is running an older Gossip build without Universal Control — update it to the same release as the Mac
+  - the device is running an older build without Universal Control — update it to the same release as the Mac
   - or Universal Control is switched off on the device (**Sync settings**)
   - or the device is not reachable directly
-- **Accessibility looks on but Gossip says it isn't**
+- **Accessibility looks on but Mando says it isn't**
   - macOS ties the permission to the app's code signature, so after you replace the app with a differently signed build the switch can look on while the new app is not covered
-  - in **System Settings → Privacy & Security → Accessibility** (and **Input Monitoring**), select Gossip, click **−** to remove it, reopen Gossip, and add it again
-  - or reset it from Terminal, then reopen Gossip and approve the prompts:
+  - in **System Settings → Privacy & Security → Accessibility** (and **Input Monitoring**), select Mando, click **−** to remove it, reopen Mando, and add it again
+  - or reset it from Terminal, then reopen Mando and approve the prompts:
 
 ```bash
-tccutil reset Accessibility dev.vmd1.gossip.Gossip
-tccutil reset ListenEvent dev.vmd1.gossip.Gossip
+tccutil reset Accessibility io.github.josuegalre.mando
+tccutil reset ListenEvent io.github.josuegalre.mando
 ```
 
 - **A second pointer appears on the Mac**
@@ -114,7 +114,7 @@ tccutil reset ListenEvent dev.vmd1.gossip.Gossip
 - **The mouse stutters or jumps**
   - almost always Wi-Fi latency — see [Universal Control](universal-control.md#if-the-mouse-stutters) for the AirDrop/AWDL explanation and what to try
 - **The cursor leaves the device early or late**
-  - Android accelerates the cursor by an amount that depends on timing; Gossip corrects for it near the edges, but a very slow network can lag behind
+  - Android accelerates the cursor by an amount that depends on timing; Mando corrects for it near the edges, but a very slow network can lag behind
 - **Typing into a password field doesn't work**
   - macOS hides secure input from all apps; this is expected
 - **The device's screen is off**
@@ -129,10 +129,11 @@ tccutil reset ListenEvent dev.vmd1.gossip.Gossip
 ## Mac app issues
 
 - **No icon in the menu bar**
-  - Gossip is a menu-bar app with no Dock icon; a crowded menu bar can hide it (check the notch area or a menu-bar manager)
-  - make sure it is running: `pgrep -fl Gossip`
+  - Mando lives in the menu bar; a crowded menu bar can hide it (check the notch area or a menu-bar manager)
+  - make sure it is running: `pgrep -x Mando`. If Gossip is already running, quit it before launching Mando. Both share the Mac's data and only one can run at a time.
+  - if Mando asks for Keychain access, allow it to read the existing items. Denying access stops startup to protect your pairings.
 - **Gatekeeper blocks the app**
-  - **System Settings → Privacy & Security → Open Anyway**, or `xattr -dr com.apple.quarantine /Applications/Gossip.app`
+  - **System Settings → Privacy & Security → Open Anyway**, or `xattr -dr com.apple.quarantine /Applications/Mando.app`
 - **The app won't launch after an update**
   - quit any old copy from the menu bar or Activity Monitor, then open the new one
   - only one copy can run at a time
@@ -153,11 +154,11 @@ tccutil reset ListenEvent dev.vmd1.gossip.Gossip
   - they deliberately do not log routine activity, addresses, device names or network names
   - for full detail, run a debug build ([Building and signing](building-and-signing.md)); debug builds log everything
 - **Mac**
-  - open **Console.app**, select your Mac, and filter on `Gossip`
+  - open **Console.app**, select your Mac, and filter on `Mando`
   - or stream from Terminal:
 
 ```bash
-log stream --predicate 'process == "Gossip"' --info
+log stream --predicate 'process == "Mando"' --info
 ```
 
 - **Android** (with USB or wireless debugging on, from a computer):
@@ -167,12 +168,12 @@ adb logcat | grep -i gossip
 ```
 
 - include
-  - macOS and Android versions, device models, and the Gossip release number (in Android's app info and in the Mac app's Get Info)
+  - macOS and Android versions, device models, and the Mando release number (in Android's app info and in the Mac app's Get Info)
   - what you expected, what happened, and the lines around the first error
 - open an [issue](https://github.com/vmd1/gossip/issues)
 
 ## Resetting
 
 - **One device:** **Forget This Device…** in the device menu, then pair again
-- **Everything on the Mac:** quit Gossip and remove `~/Library/Application Support/Connect` — this deletes its identity and trusted devices, so every device has to pair with the Mac again
+- **Mac pairings:** use **Forget This Device…** on each device. Deleting the app alone retains pairing data, which can live in the login Keychain or `~/Library/Application Support/Gossip/secrets/` depending on the signing identity.
 - **Everything on Android:** **Settings → Apps → Mando → Storage → Clear data**, or uninstall and reinstall

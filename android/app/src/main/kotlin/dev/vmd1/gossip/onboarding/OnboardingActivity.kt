@@ -314,7 +314,7 @@ private fun OnboardingFlow(
 private fun OtherDeviceStep(onScanQr: () -> Unit, onShowQr: () -> Unit, onContinue: () -> Unit) {
     Text("Connect your Mac", style = MaterialTheme.typography.headlineLarge)
     Text(
-        "Open Gossip on your Mac and choose Pair New Device. Scan the code here, then confirm on both screens.",
+        "Open Mando on your Mac and choose Pair New Device. Scan the code here, then confirm on both screens.",
         style = MaterialTheme.typography.bodyLarge
     )
     Button(onClick = onScanQr, modifier = Modifier.fillMaxWidth()) { Text("Scan a QR code") }

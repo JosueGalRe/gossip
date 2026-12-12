@@ -19,6 +19,6 @@ class TrackpadStatusTest {
 
     @Test fun `not connected and unknown status are explained`() {
         assertTrue(TrackpadStatus.problem("Mac", false, null)!!.contains("isn't connected"))
-        assertTrue(TrackpadStatus.problem("Mac", true, null)!!.contains("Update Gossip"))
+        assertTrue(TrackpadStatus.problem("Mac", true, null)!!.contains("Update Mando"))
     }
 }

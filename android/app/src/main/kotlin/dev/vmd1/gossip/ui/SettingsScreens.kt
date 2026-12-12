@@ -518,7 +518,7 @@ fun ColumnScope.MessagesSettingsContent() {
         Text("Allow Mando to read and send SMS and show contact names.", style = MaterialTheme.typography.bodyMedium)
         androidx.compose.material3.Button(onClick = { launcher.launch(permissions) }) { Text("Grant permissions") }
     } else {
-        Text("Ready. Open Messages from the Gossip menu on your Mac.", style = MaterialTheme.typography.bodyMedium)
+        Text("Ready. Open Messages from the Mando menu on your Mac.", style = MaterialTheme.typography.bodyMedium)
     }
 }
 

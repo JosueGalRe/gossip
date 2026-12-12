@@ -1,23 +1,20 @@
 > [!NOTE]
-> This is a fork of [vmd1/gossip](https://github.com/vmd1/gossip). It merges every upstream release and adds a [Droppy](https://getdroppy.app) integration, richer notifications and a few more changes, listed in [What this fork adds](#what-this-fork-adds). Everything after that section is upstream's README: its download links install upstream's Gossip, not this fork.
+> **Mando** is the Mac and Android client in this fork of [vmd1/gossip](https://github.com/vmd1/gossip). [Build Mando](#getting-the-fork) to get the Droppy integration and [other additions](#what-this-fork-adds).
 
 <div align="center">
 
-<img src="site/icon.png" alt="Gossip" width="96" height="96">
+<img src="mac/Gossip/Resources/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png" alt="Mando" width="96" height="96">
 
-# Gossip
+# Mando
 
 **Your Mac and your Android devices, working as one.**
 
 Notifications, clipboard, Do Not Disturb, media, screen mirroring and Universal Control between a Mac and Android phones and tablets.
 Direct on your local network, optionally relayed (end-to-end encrypted) when you're away. No account.
 
-[![Latest release](https://img.shields.io/github/v/release/vmd1/gossip?label=release)](https://github.com/vmd1/gossip/releases/latest)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
-[![Mac](https://github.com/vmd1/gossip/actions/workflows/mac.yml/badge.svg)](https://github.com/vmd1/gossip/actions/workflows/mac.yml)
-[![Android](https://github.com/vmd1/gossip/actions/workflows/android.yml/badge.svg)](https://github.com/vmd1/gossip/actions/workflows/android.yml)
 
-[**Download**](https://github.com/vmd1/gossip/releases/latest) · [Website](https://gossip.vmd1.dev) · [Getting started](docs/getting-started.md) · [FAQ](docs/faq.md) · [Roadmap](ROADMAP.md)
+[**Build Mando**](#getting-the-fork) · [Getting started](docs/getting-started.md) · [FAQ](docs/faq.md) · [Roadmap](ROADMAP.md)
 
 <a href="site/video/gossip.mp4"><img src="site/video/gossip.gif" alt="Demo: a phone notification appears on the Mac and is answered inline, then the Mac's cursor moves onto the phone and turns on a setting" width="720"></a>
 <br><sub>Watch with sound: <a href="site/video/gossip.mp4">gossip.mp4</a></sub>
@@ -32,11 +29,11 @@ Direct on your local network, optionally relayed (end-to-end encrypted) when you
 - **Richer notifications.** Sender photos, pictures, the app's own action buttons, suggested replies and live ongoing notifications such as progress, timers and calls, plus the phone's volume from the Mac.
 - **Chat notifications.** The droplet can show recent messages included by Android and open a Slack, Discord or Telegram chat when a supported destination is available. Replies check that the phone still has the same notification.
 - **Last location.** On Android, choose a paired Mac and turn on **⋮ → Share last location**. Grant approximate location and keep sync running. Only that Mac gets the latest fix. Pause or restart ends sharing. The droplet’s battery menu opens Maps or forgets the saved fix.
-- **Tailscale, set up by itself.** Each device publishes its tailnet address, and when no fallback address was typed in, Gossip dials a paired device's. Only Tailscale's range (`100.64.0.0/10`) is used, so a peer can't point the Mac's dials anywhere else.
+- **Tailscale, set up by itself.** Each device publishes its tailnet address, and when no fallback address was typed in, Mando dials a paired device's. Only Tailscale's range (`100.64.0.0/10`) is used, so a peer can't point the Mac's dials anywhere else.
+- **One Mac app.** Open Screen Mirroring and Messages in separate windows from the menu bar, or use `mando://mirror`, `mando://messages` and `mando://pair`. Existing `connect://` links and Focus automations still work.
 - **Mando for Android.** Tap the trackpad to control your Mac or the keyboard to type immediately. Send files and Ring target the selected device. Clipboard history, Permissions and Sync settings belong to the phone. The theme follows Material You by default; choose Mint or another accent in Settings.
 - **File transfers on Android.** Offer files to a directly connected device from Mando or the Android share sheet. Accept or decline incoming files from the notification. Accepted files land in Downloads.
-- **Pause and resume on Android** from the app, the status notification, a Quick Settings tile or a home screen widget. The status notification says what Gossip is doing and has a quiet mode.
-- **Smaller changes.** `connect://pair` opens the Mac's pairing window, the login item registers from `/Applications`, and Android group summary notifications aren't mirrored.
+- **Pause and resume on Android** from the app, the status notification, a Quick Settings tile or a home screen widget. The status notification says what Mando is doing and has a quiet mode. Android group summary notifications aren't mirrored.
 - **Hardening.**
   - Multi-device trust is off: a trusted device can't add devices this one never paired with, so pair each device directly.
   - Cleaning up stale scrcpy servers only kills Gossip's own sessions.
@@ -60,8 +57,8 @@ cd android
 ./gradlew assembleDebug                    # app/build/outputs/apk/debug/Mando-debug.apk
 ```
 
-- Move `Gossip.app` to `/Applications`: the login item registers from there.
-- On Mac the fork replaces upstream's Gossip. On Android, Mando (`io.github.josuegalre.mando`) installs alongside Gossip and earlier builds of Mando (`dev.vmd1.gossip`). Pair and grant permissions again on the first launch. The old app keeps its data.
+- On Mac, quit Gossip and move `Mando.app` into `/Applications` for launch at login. [Upgrading from Gossip](docs/getting-started.md#1-install-the-mac-app) keeps the Mac's data and imports preferences. macOS may ask for permissions again.
+- On Android, Mando (`io.github.josuegalre.mando`) installs alongside Gossip and earlier builds of Mando (`dev.vmd1.gossip`). Pair and grant permissions again on the first launch. The old app keeps its data.
 - Run the fork on the Mac and on the phone. Mixing it with upstream builds isn't tested.
 - For the notch, install [Droppy](https://getdroppy.app) and then [the droplet](https://github.com/JosueGalRe/gossip-droplet#install).
 
@@ -117,23 +114,21 @@ Every feature has its own per-device switch in Settings. How this compares with 
 
 **1. Mac**
 
-Download `Gossip-Mac.zip` from the [latest release](https://github.com/vmd1/gossip/releases/latest), unzip, and move `Gossip.app` to `/Applications`. Or with Homebrew: `brew install --cask vmd1/apps/gossip` (it also clears the quarantine flag, so there is no "Open Anyway" step).
-
-The app isn't notarized: on first launch choose **System Settings → Privacy & Security → Open Anyway**.
+[Build Mando](#getting-the-fork), move `Mando.app` to `/Applications` and open it.
 
 </td>
 <td width="33%" valign="top">
 
 **2. Android**
 
-Download `Gossip-Android-universal.apk` from the same release and install it. Allow "install unknown apps" for the app you opened it with.
+Install `Mando.apk` or `Mando-debug.apk` from your build. Allow "install unknown apps" for the app you opened it with.
 
 </td>
 <td width="33%" valign="top">
 
 **3. Pair**
 
-Mac menu bar icon → **Pair New Device…** shows a QR code. On Android choose **Scan a QR Code**, then confirm on both screens.
+Mac menu bar → **Settings → Pair New Device…** shows a QR code. Scan it in Mando on Android, then confirm on both screens.
 
 No camera? Use **Pair with a code** and type the 8-character code.
 

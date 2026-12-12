@@ -76,7 +76,7 @@ final class DNDSyncManager {
     /// isn't a recognized `connect://dnd` request.
     @discardableResult
     func handleIncomingURL(_ url: URL) -> Bool {
-        guard url.scheme == "connect", url.host == "dnd" else { return false }
+        guard url.scheme == "connect" || url.scheme == "mando", url.host == "dnd" else { return false }
         guard let enabled = Self.parseState(from: url) else {
             gossipError("Gossip: dnd URL missing/invalid 'state' query item: \(url)")
             return false

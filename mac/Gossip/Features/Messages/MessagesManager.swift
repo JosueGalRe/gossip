@@ -53,8 +53,8 @@ enum MessagesWire {
 
     static func reasonText(_ reason: String?) -> String? {
         switch reason {
-        case "disabled": return "Messages is turned off on the phone (Gossip → Settings → Features)."
-        case "no_permission": return "Gossip on the phone doesn't have permission to read texts yet (Gossip → Settings → Features → Messages ⋮)."
+        case "disabled": return "Messages is turned off on your phone. Turn it on in Mando → Sync settings."
+        case "no_permission": return "Give Mando permission to read texts on your phone in Sync settings → Messages."
         case "invalid": return "That message couldn't be sent (check the number)."
         case "failed": return "The phone couldn't send that message."
         case nil: return nil
@@ -196,7 +196,7 @@ final class MessagesManager: ObservableObject {
     }
 
     func refreshThreads() {
-        guard FeatureSettings.shared.isEnabled(.messages) else { error = "Messages is turned off in Gossip's Settings on this Mac."; return }
+        guard FeatureSettings.shared.isEnabled(.messages) else { error = "Messages is turned off in Mando's Settings on this Mac."; return }
         guard !phones.isEmpty else { error = "No paired phone."; return }
         let targets = reachablePhones
         guard !targets.isEmpty else {

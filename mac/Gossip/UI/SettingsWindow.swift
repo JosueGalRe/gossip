@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import UserNotifications
 
-/// Gossip's Settings window: per-feature on/off toggles for this Mac (all on by default) plus
+/// Mando's Settings window: per-feature on/off toggles for this Mac (all on by default) plus
 /// the setup actions that used to live in the menu-bar panel (pairing, DND sync setup, re-running
 /// onboarding). A plain `NSWindow` rather than a sheet/popover for the same reason as
 /// `PairingWindow`/`DeviceSettingsWindow`: controls inside the `MenuBarExtra(.window)` panel
@@ -23,7 +23,7 @@ final class SettingsWindow: NSWindow {
             backing: .buffered,
             defer: false
         )
-        title = "Gossip Settings"
+        title = "Mando Settings"
         isReleasedWhenClosed = false
         contentView = NSHostingView(
             rootView: SettingsView(
@@ -83,9 +83,6 @@ private struct SettingsView: View {
     @ObservedObject private var universalControl = UniversalControlCoordinator.shared
     @State private var commandMapping = UniversalControlSettings.commandMapping
     @State private var typingMode = UniversalControlSettings.typingMode
-    @State private var launcherEnabled = LauncherPreference.autoInstall
-    @State private var messagesLauncherEnabled = LauncherPreference.messagesAutoInstall
-    @State private var launcherMessage: String?
 
     var body: some View {
         Form {
@@ -117,12 +114,12 @@ private struct SettingsView: View {
                     .disabled(!features.isEnabled(.universalControl))
                 permissionRow(
                     "Accessibility", granted: universalControl.accessibilityGranted,
-                    detail: "Lets Gossip capture and redirect your mouse and keyboard.",
+                    detail: "Lets Mando capture and redirect your mouse and keyboard.",
                     request: { ControlEventTap.requestAccessibility(); ControlEventTap.openAccessibilitySettings() }
                 )
                 permissionRow(
                     "Input Monitoring", granted: universalControl.inputMonitoringGranted,
-                    detail: "Lets Gossip see keystrokes to forward them.",
+                    detail: "Lets Mando see keystrokes to forward them.",
                     request: { ControlEventTap.requestInputMonitoring(); ControlEventTap.openInputMonitoringSettings() }
                 )
                 Picker("Command key acts as", selection: Binding(
@@ -142,54 +139,8 @@ private struct SettingsView: View {
             } header: {
                 Text("Universal Control")
             } footer: {
-                Text("Push the pointer off the edge of your Mac's screen towards a device you placed in Arrange Devices. Press Control+Option+Command+Esc to jump back at any time. Keystrokes in password fields aren't visible to Gossip (macOS secure input).")
+                Text("Push the pointer off the edge of your Mac's screen towards a device you placed in Arrange Devices. Press Control+Option+Command+Esc to jump back at any time. Keystrokes in password fields aren't visible to Mando (macOS secure input).")
                     .font(.caption)
-            }
-
-            Section {
-                Toggle(isOn: Binding(
-                    get: { launcherEnabled },
-                    set: { on in
-                        LauncherPreference.autoInstall = on
-                        launcherEnabled = on
-                        if on {
-                            LauncherSetup.ensureInstalled()
-                            if case .notApplicable(let reason) = LauncherInstaller().status() { launcherMessage = reason } else { launcherMessage = nil }
-                        } else {
-                            launcherMessage = "To remove it, delete “Gossip Mirroring” from your Applications folder."
-                        }
-                    }
-                )) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Gossip Mirroring app")
-                        Text("Keeps a “Gossip Mirroring” app next to Gossip so you can open the device list from Spotlight or Launchpad.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Toggle(isOn: Binding(
-                    get: { messagesLauncherEnabled },
-                    set: { on in
-                        LauncherPreference.messagesAutoInstall = on
-                        messagesLauncherEnabled = on
-                        if on {
-                            LauncherSetup.ensureInstalled(installer: .messages())
-                            if case .notApplicable(let reason) = LauncherInstaller.messages().status() { launcherMessage = reason } else { launcherMessage = nil }
-                        } else {
-                            launcherMessage = "To remove it, delete “Gossip Messages” from your Applications folder."
-                        }
-                    }
-                )) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Messages app")
-                        Text("Keeps a “Gossip Messages” app next to Gossip so you can open your phone's texts from Spotlight or Launchpad.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                if let launcherMessage {
-                    Text(launcherMessage).font(.caption).foregroundStyle(.secondary)
-                }
-            } header: {
-                Text("Apps")
             }
 
             Section("Devices & setup") {
@@ -209,14 +160,14 @@ private struct SettingsView: View {
         .formStyle(.grouped)
     }
 
-    /// "Gossip 17" for a release build, "Gossip 1.0" for a local one (the release number is stamped into the
+    /// "Mando 17" for a release build, "Mando 1.0" for a local one (the release number is stamped into the
     /// marketing version by the release workflow); the build number is appended when it differs.
     static var versionLabel: String {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? "unknown"
         let build = info?["CFBundleVersion"] as? String
-        if let build, build != short, build != "1" { return "Gossip \(short) (\(build))" }
-        return "Gossip \(short)"
+        if let build, build != short, build != "1" { return "Mando \(short) (\(build))" }
+        return "Mando \(short)"
     }
 
     @ViewBuilder

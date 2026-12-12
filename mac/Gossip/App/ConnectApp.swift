@@ -29,7 +29,7 @@ struct ConnectApp: App {
     @StateObject private var fileTransfer: FileTransferCoordinator
     @StateObject private var batterySyncManager: BatterySyncManager
     private let droppyBridge: DroppyBridge
-    private let deviceMirroringWindowBox = DeviceMirroringWindowBox()
+    private let showMirroring: () -> Void
 
     /// Holds the `connectionState` subscription that starts and stops clipboard watching and refreshes the notification
     /// authorization (see `init()`). Must live somewhere with the app's own lifetime, not a SwiftUI view's —
@@ -59,6 +59,9 @@ struct ConnectApp: App {
     init() {
         // Must come before anything that binds a port, starts BLE or watches the pasteboard.
         SingleInstanceGuard.exitIfAnotherInstanceIsRunning()
+        if !ProductionBlobStore.isRunningUnderTest {
+            migrateGossipPreferences()
+        }
         let transport = TransportManager()
         _transportManager = StateObject(wrappedValue: transport)
         let screenMirror = ScreenMirrorController()
@@ -108,7 +111,7 @@ struct ConnectApp: App {
                                     hotspot: hotspot, clipboard: clipboardSync, proximity: bleMonitor, fileTransfer: fileTransfer,
                                     phoneFiles: PhoneFilesMounts(transport: transport))
         droppyBridge.start()
-        // While the droplet is connected it shows notifications and battery alerts; Gossip's own would be duplicates.
+        // While the droplet is connected it shows notifications and battery alerts; Mando's own would be duplicates.
         notificationMirror.suppressesLocalBanners = { [droppyBridge] in droppyBridge.hasClients }
         battery.suppressesLowBatteryAlert = { [droppyBridge] in droppyBridge.hasClients }
 
@@ -122,13 +125,17 @@ struct ConnectApp: App {
         transport.start()
         notificationMirror.requestAuthorizationIfNeeded()
 
-        // Keep the "Gossip Mirroring" launcher app (embedded in this app) installed next to Gossip.
-        if LauncherPreference.autoInstall {
-            LauncherSetup.ensureInstalled()
-        }
-        // ...and the "Gossip Messages" launcher, the same way.
-        if LauncherPreference.messagesAutoInstall {
-            LauncherSetup.ensureInstalled(installer: .messages())
+        let mirroring = DeviceMirroringWindowBox()
+        showMirroring = {
+            mirroring.show {
+                DeviceMirroringView(
+                    trustedDevicesStore: TrustedDevicesStore.shared,
+                    transportManager: transport,
+                    screenMirrorController: screenMirror,
+                    batterySyncManager: battery,
+                    featureSettings: FeatureSettings.shared
+                )
+            }
         }
 
         // First-run onboarding (see `HANDOFF_ONBOARDING_AND_POLISH.md` Phase 2). Same
@@ -171,8 +178,9 @@ struct ConnectApp: App {
         // silently dropped by `AppDelegate.application(_:open:)`'s `onOpenURLs?(urls)`
         // no-op on `nil` until the user opened the menu bar tray at least once after
         // launch.
-        appDelegate.onOpenURLs = { [dndSyncManager, bleMonitor, debugHotspotClientBox, screenMirror, transport, battery, deviceMirroringWindowBox, messagesManager, pairingViewModel, onboardingPairingWindowBox] urls in
+        appDelegate.onOpenURLs = { [dndSyncManager, bleMonitor, debugHotspotClientBox, screenMirror, transport, showMirroring, messagesManager, pairingViewModel, onboardingPairingWindowBox] urls in
             for url in urls {
+                guard url.scheme == "mando" || url.scheme == "connect" else { continue }
                 if url.host == "pair" {
                     // `open connect://pair`: the pairing window without the menu bar icon, which a crowded menu bar hides.
                     pairingViewModel.startPairing()
@@ -181,19 +189,9 @@ struct ConnectApp: App {
                     window.makeKeyAndOrderFront(nil)
                     NSApp.activate(ignoringOtherApps: true)
                 } else if url.host == "messages" {
-                    // Sent by the "Gossip Messages" launcher app: show the Messages window.
                     MessagesWindow.show(manager: messagesManager)
                 } else if url.host == "mirror" {
-                    // Sent by the "Gossip Mirroring" launcher app: show the device-list window.
-                    deviceMirroringWindowBox.show {
-                        DeviceMirroringView(
-                            trustedDevicesStore: TrustedDevicesStore.shared,
-                            transportManager: transport,
-                            screenMirrorController: screenMirror,
-                            batterySyncManager: battery,
-                            featureSettings: FeatureSettings.shared
-                        )
-                    }
+                    showMirroring()
                 } else if isDebugHookURL(url) {
                     // Developer hooks (`open connect://debug-mirror` etc.). They exist only in Debug builds: in a
                     // shipped app any web page or app could open these URLs and start mirroring a phone's screen.
@@ -284,7 +282,7 @@ struct ConnectApp: App {
         // an SF Symbol per docs/design-system.md's "no custom icon assets" convention —
         // only the actual app icon (Assets.xcassets/AppIcon) needed a custom asset,
         // since there's no SF Symbol usable as a full app icon.
-        MenuBarExtra("Gossip", systemImage: "point.3.connected.trianglepath.dotted") {
+        MenuBarExtra("Mando", systemImage: "point.3.connected.trianglepath.dotted") {
             MenuBarView(
                 transportManager: transportManager,
                 pairingViewModel: pairingViewModel,
@@ -301,11 +299,27 @@ struct ConnectApp: App {
                 batterySyncManager: batterySyncManager,
                 featureSettings: FeatureSettings.shared,
                 clipboardSync: clipboardSyncManager,
-                messagesManager: messagesManager
+                messagesManager: messagesManager,
+                showMirroring: showMirroring
             )
         }
         .menuBarExtraStyle(.window)
     }
+}
+
+// Keep existing choices, especially features the user disabled, across the bundle ID change.
+func migrateGossipPreferences(defaults: UserDefaults = .standard, from oldID: String = "dev.vmd1.gossip.Gossip") {
+    let marker = "migratedGossipPreferences"
+    guard !defaults.bool(forKey: marker) else { return }
+    let old = defaults.persistentDomain(forName: oldID) ?? [:]
+    for (key, value) in old where defaults.object(forKey: key) == nil {
+        if key.hasPrefix("feature.") || key.hasPrefix("relay.") || key.hasPrefix("universalControl.") ||
+            ["onboarding.completed", "clipboardHistoryEnabled", "find.lastPhoneLocations",
+             "dev.vmd1.gossip.tailnetHosts", "NSWindow Frame GossipMessages"].contains(key) {
+            defaults.set(value, forKey: key)
+        }
+    }
+    defaults.set(true, forKey: marker)
 }
 
 /// `connect://debug-*` developer hooks: recognised only in Debug builds. In Release this is always false, so those

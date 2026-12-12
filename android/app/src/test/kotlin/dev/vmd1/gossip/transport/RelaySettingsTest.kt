@@ -90,7 +90,7 @@ class RelaySettingsTest {
         assertEquals("Connected to the relay", line())
         assertEquals("Connecting…", line(status = "connecting"))
         assertEquals("Not connected, retrying", line(status = "disconnected"))
-        assertEquals("The relay needs a newer version of Gossip", line(status = "disconnected", error = "upgrade_required"))
+        assertEquals("The relay needs a newer version of Mando", line(status = "disconnected", error = "upgrade_required"))
         assertTrue(line(status = "no_topic").startsWith("Waiting for a paired device"))
         assertTrue(line(status = "disabled", idle = true).startsWith("On, waiting"))
     }

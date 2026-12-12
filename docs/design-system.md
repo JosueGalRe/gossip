@@ -1,7 +1,8 @@
 # Design system
 
-The Android client is **Mando** (`io.github.josuegalre.mando`). The Mac app and protocol are Gossip.
-Mando has its own trust store, settings and notification channels. The Kotlin namespace and wire names stay the same.
+The Mac and Android apps are **Mando** (`io.github.josuegalre.mando`). The protocol is Gossip.
+Android has its own trust store, settings and notification channels. macOS reuses the previous Mac identity
+and opens Screen Mirroring and Messages as separate windows in one menu-bar app.
 
 ## Android: Mando
 

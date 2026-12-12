@@ -179,7 +179,7 @@ final class ScreenMirrorController: ObservableObject {
             if Date().timeIntervalSince(s.startedAt) > Self.readyTimeout {
                 self.fail(s, s.isApp
                     ? "\(s.appLabel ?? "The app") didn't open on \(s.deviceName). It may be disabled or put to sleep on the phone (Samsung: Battery → Background usage limits)."
-                    : "\(s.deviceName) didn't respond. Is Gossip updated on the phone?")
+                    : "\(s.deviceName) didn't respond. Is Mando updated on the phone?")
             } else {
                 self.sendStart(s)
             }
@@ -288,15 +288,15 @@ final class ScreenMirrorController: ObservableObject {
     private static func message(forErrorReason reason: String, deviceName: String, app: String?) -> String {
         switch reason {
         case "shizuku_unavailable":
-            return "Shizuku isn't running on \(deviceName). Start it (it needs re-activating after every reboot) and allow Gossip."
+            return "Shizuku isn't running on \(deviceName). Start it (it needs re-activating after every reboot) and allow Mando."
         case "feature_disabled":
-            return "Screen mirroring is turned off on \(deviceName). Turn it on in Gossip's settings there."
+            return "Screen mirroring is turned off on \(deviceName). Turn it on in Mando → Sync settings there."
         case "locked":
             return "\(deviceName) is locked. Unlock it to open its apps."
         case "capture_failed":
             return "\(deviceName) couldn't start screen capture. Check Shizuku and try again."
         case "app_enable_failed":
-            return "\(app ?? "That app") is disabled on \(deviceName) and Gossip couldn't enable it. Enable it in Android's app settings."
+            return "\(app ?? "That app") is disabled on \(deviceName) and Mando couldn't enable it. Enable it in Android's app settings."
         case "app_unavailable":
             return "\(app ?? "That app") can't be opened on \(deviceName) (it was uninstalled or has no launcher)."
         default:

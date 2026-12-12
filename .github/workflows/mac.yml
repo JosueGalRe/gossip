@@ -79,10 +79,10 @@ jobs:
       - name: Zip built app bundle
         run: |
           cd build/Build/Products/Debug
-          zip -r ../../../../gossip-debug.zip Gossip.app
+          zip -r ../../../../Mando-debug.zip Mando.app
 
       - name: Upload built app
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: gossip-debug-app
-          path: mac/gossip-debug.zip
+          name: mando-debug-app
+          path: mac/Mando-debug.zip

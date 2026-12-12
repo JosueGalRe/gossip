@@ -2,38 +2,32 @@
 
 Everything you need to go from nothing to a working Mac ↔ Android setup.
 
-For **Mando** on Android, [build this fork](../README.md#getting-the-fork) on both platforms. The release downloads below are for upstream Gossip. The Android instructions use the fork's labels.
+For **Mando**, [build this fork](../README.md#getting-the-fork) on both platforms. Upstream downloads install Gossip.
 
 ## Before you start
 
-- **Mac:** macOS 14 or newer. The prebuilt app runs on Apple Silicon and Intel Macs; it has not been tested on an Intel Mac yet
+- **Mac:** macOS 14 or newer
 - **Android:** Android 10 or newer
 - **Network:** put both devices on the same Wi-Fi or LAN
-  - Gossip discovers devices over the local network (Bonjour/mDNS) and talks to them directly
+  - Mando discovers devices over the local network (Bonjour/mDNS) and talks to them directly
   - guest networks and "client isolation" settings usually block this — see [Troubleshooting](troubleshooting.md)
 - **Optional but recommended:** [set up Shizuku](setup-shizuku.md) on the Android device if you want screen mirroring or Universal Control
 
 ## 1. Install the Mac app
 
-- download `Gossip-Mac.zip` from the [latest release](https://github.com/vmd1/gossip/releases/latest)
-- unzip it and move `Gossip.app` into `/Applications` (or `~/Applications`)
-- open it
-  - macOS blocks the first launch because the app is not notarized (that needs a paid Apple Developer ID)
-  - open **System Settings → Privacy & Security**, scroll to **Security**, and click **Open Anyway** next to the Gossip message
-  - alternative: remove the quarantine flag in Terminal with `xattr -dr com.apple.quarantine /Applications/Gossip.app`
-- Gossip lives in the **menu bar** — there is no Dock icon or main window
-- the first time it runs from an Applications folder it also adds a small **Gossip Mirroring** app next to itself
-  - it lets you open your device list and start mirroring from Spotlight or Launchpad
-  - turn it off under Gossip's **Settings → Apps**
+- Quit Gossip before installing. Move `Mando.app` to `/Applications` and open it there to register it for login.
+- **Upgrading from the previous Mac app:** keep the same signing team. Mando reuses `~/Library/Application Support/Gossip`, the login Keychain items and the Droppy socket. It imports your settings once. Allow Keychain access if prompted and grant macOS permissions to **Mando**.
+- Remove the previous `Gossip.app`, `Gossip Mirroring.app` and `Gossip Messages.app` from Applications and check **System Settings → General → Login Items** for an old Gossip entry. Don't run both Mac apps against the same data.
+- Open **Screen Mirroring** and **Messages** from the menu bar. Each has its own window. Shortcuts can also open `mando://mirror`, `mando://messages` or `mando://pair`. Existing `connect://` links still work.
 
 ### Mac permissions
 
 - macOS asks for these as features need them; every one is optional
   - **Local Network** — to find and talk to your devices
   - **Bluetooth** — to detect when your phone is nearby (Lock on leave)
-  - **Location** — only so Gossip can join a phone's Instant Hotspot automatically (a macOS rule for any app that joins Wi-Fi networks)
+  - **Location** — only so Mando can join a phone's Instant Hotspot automatically (a macOS rule for any app that joins Wi-Fi networks)
   - **Notifications** — to show mirrored phone notifications and low-battery alerts
-  - **Accessibility** and **Input Monitoring** — only for [Universal Control](universal-control.md)
+  - **Accessibility** — for using your phone as a trackpad and keyboard; [Universal Control](universal-control.md) also needs **Input Monitoring**
 - change any of them later in **System Settings → Privacy & Security**
 
 ## 2. Install the Android app
@@ -58,7 +52,7 @@ For **Mando** on Android, [build this fork](../README.md#getting-the-fork) on bo
 ## 3. Pair your devices
 
 - **Mac ↔ Android**
-  - on the Mac: click the menu bar icon → **Pair New Device…** to show a QR code
+  - on the Mac: click the menu bar icon → **Settings → Pair New Device…** or open `mando://pair` to show a QR code
   - on Android: tap **Pair a device** (or **Scan a QR code** during setup) and scan it
   - confirm on both screens
 - **Android ↔ Android**
@@ -77,7 +71,7 @@ You can reopen setup later: on Android under **Settings → Devices & pairing**,
 
 ### Control your Mac from Mando
 
-On the Mac, enable **Phone as trackpad & keyboard** in Gossip and grant Accessibility. In Mando, tap the device name to change targets or **⋮** to edit that pairing. Tap **Trackpad** to move the pointer, or the keyboard key to start typing. Tap once to click, tap with two fingers to right-click, slide two fingers to scroll, or double-tap and hold to drag.
+On the Mac, enable **Phone as trackpad & keyboard** in Mando and grant Accessibility. On Android, tap the device name to change targets or **⋮** to edit that pairing. Tap **Trackpad** to move the pointer, or the keyboard key to start typing. Tap once to click, tap with two fingers to right-click, slide two fingers to scroll, or double-tap and hold to drag.
 
 **Send files** offers the selected documents to that device over a direct connection. **Ring** changes to **Stop** while the device rings. **Pause sync** stops synchronization for all pairings. **Sync settings** controls what this phone shares, and **Permissions** shows which Android grants are missing.
 
@@ -93,9 +87,9 @@ On the Mac, enable **Phone as trackpad & keyboard** in Gossip and grant Accessib
 
 ### Mac Do Not Disturb sync
 
-- macOS does not let apps read or change Focus directly, so Gossip uses the Shortcuts app
-- open Gossip's **Settings… → Devices & setup → Do Not Disturb Sync Setup…** and follow it once
-  - **Reporting** (tell your phone when the Mac's Focus changes): two Shortcuts *automations* — "When Focus is turned on" and "When Focus is turned off" — each with an **Open URL** action: `connect://dnd?state=on` and `connect://dnd?state=off`; turn off **Ask Before Running** for both
+- macOS does not let apps read or change Focus directly, so Mando uses the Shortcuts app
+- open Mando's **Settings… → Devices & setup → Do Not Disturb Sync Setup…** and follow it once
+  - **Reporting** (tell your phone when the Mac's Focus changes): two Shortcuts *automations* — "When Focus is turned on" and "When Focus is turned off" — each with an **Open URL** action: `mando://dnd?state=on` and `mando://dnd?state=off`; turn off **Ask Before Running** for both
   - **Control** (let your phone change the Mac's Focus): two Shortcuts named exactly `Connect Turn On DND` and `Connect Turn Off DND`, each with a **Set Focus** action (On / Off)
 
 ### Instant Hotspot
@@ -114,5 +108,5 @@ On the Mac, enable **Phone as trackpad & keyboard** in Gossip and grant Accessib
 - **update:** install the new release over the old one
   - the Mac app and the Android app both keep their data and pairings
   - Android updates Mando in place only with the same package (`io.github.josuegalre.mando`) and signing key
-- **uninstall Mac:** quit Gossip from the menu bar, then delete `Gossip.app` (this also removes the Gossip Mirroring app); its data lives in `~/Library/Application Support/Connect`
+- **uninstall Mac:** quit Mando from the menu bar and delete `Mando.app`. This keeps its settings, Keychain items and data under `~/Library/Application Support/Gossip`.
 - **uninstall Android:** remove the app as usual; also remove Mando from Shizuku's authorised apps if you want

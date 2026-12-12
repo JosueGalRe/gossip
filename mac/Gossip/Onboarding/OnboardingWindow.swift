@@ -22,7 +22,7 @@ final class OnboardingWindow: NSWindow {
             backing: .buffered,
             defer: false
         )
-        title = "Set up Gossip"
+        title = "Set up Mando"
         isReleasedWhenClosed = false
 
         let hostingView = NSHostingView(

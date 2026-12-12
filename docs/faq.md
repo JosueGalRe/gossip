@@ -2,10 +2,10 @@
 
 ## The basics
 
-- **What is Gossip?**
-  - a Mac ↔ Android continuity app (it was called "Connect")
+- **What is Mando?**
+  - the Mac and Android client in this fork. It uses the Gossip protocol.
   - it links a Mac with Android phones and tablets: notification mirroring, clipboard, Do Not Disturb, media control, screen mirroring, Universal Control and more
-  - see the [feature list](../README.md#what-it-does) and the [roadmap](../ROADMAP.md)
+  - see the [feature list](../README.md#features) and the [roadmap](../ROADMAP.md)
 - **Is it free and open source?**
   - yes, under the [Apache 2.0 license](../LICENSE); issues and pull requests are welcome
 - **Which devices does it support?**
@@ -49,11 +49,11 @@
 
 ## Shizuku
 
-- **What is Shizuku and why does Gossip use it?**
+- **What is Shizuku and why does Mando use it?**
   - a free app that lets other apps use Android's shell-level privileges without root
-  - Gossip needs it for screen mirroring, Universal Control, Instant Hotspot on Android 16+ and background clipboard reading
+  - Mando needs it for screen mirroring, Universal Control, Instant Hotspot on Android 16+ and background clipboard reading
   - details and setup: [Setting up Shizuku](setup-shizuku.md)
-- **Can I use Gossip without it?**
+- **Can I use Mando without it?**
   - yes; notification mirroring, Do Not Disturb sync, media control, lock on leave, find my device, battery sync, foreground clipboard sync and Instant Hotspot on Android 10–15 all work without it
 - **Do I have to restart Shizuku?**
   - after every reboot of the device, unless it is rooted
@@ -67,10 +67,10 @@
   - yes; **Settings → Features** on each device
   - a feature that is off stops sending and receiving entirely on that device, and the other devices keep their own settings
 - **Why does Do Not Disturb sync need setup on the Mac?**
-  - macOS does not let apps read or change Focus directly, so Gossip uses the Shortcuts app (see [Getting started](getting-started.md#mac-do-not-disturb-sync))
+  - macOS does not let apps read or change Focus directly, so Mando uses the Shortcuts app (see [Getting started](getting-started.md#mac-do-not-disturb-sync))
 - **How do I mirror a device's screen?**
   - the device needs [Shizuku running](setup-shizuku.md) and must be reachable from the Mac
-  - open the device list in Gossip (or the Gossip Mirroring app) and click **Mirror** next to it
+  - open **Screen Mirroring** from Mando's menu bar or `mando://mirror` and click **Mirror** next to the device
 - **Can I control my Mac from my phone's keyboard and mouse?**
   - no; Universal Control goes Mac → Android only
 - **Does it work outside my home network?**
@@ -83,12 +83,12 @@
   - green — a live direct connection
   - blue — reachable only through another device
   - grey — not reachable
-- **Does Gossip drain my battery?**
+- **Does Mando drain my battery?**
   - Android runs it as a foreground service (with a persistent notification) so it can stay connected; background activity is light, but heavy use of screen mirroring or Universal Control costs battery like any streaming
 - **How do I update?**
   - install the new release over the old one; your pairings and settings are kept
-- **How do I remove Gossip?**
-  - Mac: quit it from the menu bar and delete `Gossip.app`
+- **How do I remove Mando?**
+  - Mac: quit it from the menu bar and delete `Mando.app`
   - Android: uninstall it as usual
 
 ## Still stuck?

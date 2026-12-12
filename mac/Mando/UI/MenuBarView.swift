@@ -1,3 +1,4 @@
+// Modified for Mando from vmd1/gossip.
 import SwiftUI
 import UserNotifications
 import Combine
@@ -9,6 +10,7 @@ struct MenuBarView: View {
     @ObservedObject var screenMirrorController: ScreenMirrorController
     @ObservedObject var mediaControlManager: MediaControlManager
     @ObservedObject var notificationMirrorManager: NotificationMirrorManager
+    @ObservedObject var droppyBridge: DroppyBridge
     let rosterGossipManager: RosterGossipManager
     @ObservedObject var bleProximityMonitor: BLEProximityMonitor
     @ObservedObject var hotspotStateManager: HotspotStateManager
@@ -25,10 +27,11 @@ struct MenuBarView: View {
     @State private var deviceSettingsWindow: DeviceSettingsWindow?
 
     var body: some View {
+        let showNotificationWarning = notificationMirrorManager.authorizationStatus == .denied && !droppyBridge.hasClients
         VStack(alignment: .leading, spacing: 12) {
             statusRow
 
-            if notificationMirrorManager.authorizationStatus == .denied {
+            if showNotificationWarning {
                 notificationsDisabledRow
             }
 
@@ -139,6 +142,7 @@ struct MenuBarView: View {
         }
         .padding(12)
         .frame(width: 300)
+        .animation(.default, value: showNotificationWarning)
     }
 
     /// The row's actions, as compact icons: Ring, Mirror Screen, Instant Hotspot (tinted blue while on,
@@ -313,9 +317,7 @@ struct MenuBarView: View {
         screenMirrorController.stop()
     }
 
-    /// Warns when notification permission is off, since mirrored notifications
-    /// otherwise fail completely silently — `UNUserNotificationCenter.add(_:)` reports
-    /// no error in this case, it just never shows anything. See `NotificationMirrorManager`.
+    /// Without Droppy, macOS silently drops mirrored notifications when permission is denied.
     @ViewBuilder
     private var notificationsDisabledRow: some View {
         VStack(alignment: .leading, spacing: 4) {

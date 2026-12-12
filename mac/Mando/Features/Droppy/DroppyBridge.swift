@@ -70,7 +70,7 @@ struct SavedPhoneLocation: Codable {
 /// `state`, `bytes`, and `path` once a received file is in Downloads), at most four times a second per transfer.
 ///
 /// All bookkeeping is on the main queue; each client gets a serial queue for its blocking writes.
-final class DroppyBridge {
+final class DroppyBridge: ObservableObject {
     static let allowedTeamID = "NARHG44L48"
     private static let maxCommandBytes = 64 * 1024
     private static let openTargets: Set<String> = ["pair", "mirror", "messages"]
@@ -122,7 +122,9 @@ final class DroppyBridge {
 
     private var listenFD: Int32 = -1
     private var acceptSource: DispatchSourceRead?
-    private var clients: [Int32: Client] = [:]
+    @Published private var clients: [Int32: Client] = [:] {
+        didSet { clientCountLock.withLock { clientCount = clients.count } }
+    }
     private var sharingObserver: AnyCancellable?
     // Redact the initial replay until the first sharing check finishes.
     private var sharing = true
@@ -372,7 +374,6 @@ final class DroppyBridge {
         source.setCancelHandler { close(fd) }
         client.readSource = source
         clients[fd] = client
-        clientCountLock.withLock { clientCount = clients.count }
         source.resume()
         updateNowPlaying()
 
@@ -423,7 +424,6 @@ final class DroppyBridge {
 
     private func drop(_ client: Client) {
         guard clients.removeValue(forKey: client.fd) != nil else { return }
-        clientCountLock.withLock { clientCount = clients.count }
         updateNowPlaying()
         client.readSource?.cancel()
         if client.messagesOpen, !messagesOpen { messages.close(.droppy) }

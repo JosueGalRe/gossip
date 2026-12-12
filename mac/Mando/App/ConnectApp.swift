@@ -284,6 +284,7 @@ struct ConnectApp: App {
                 screenMirrorController: screenMirrorController,
                 mediaControlManager: mediaControlManager,
                 notificationMirrorManager: notificationMirrorManager,
+                droppyBridge: droppyBridge,
                 rosterGossipManager: rosterGossipManager,
                 bleProximityMonitor: bleProximityMonitor,
                 hotspotStateManager: hotspotStateManager,

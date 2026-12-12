@@ -233,8 +233,11 @@ class BLEProximityMonitor(
         val capabilityFlags = capabilityFlagsInt.toByte()
         val manufacturerData = MAGIC + fingerprint + byteArrayOf(capabilityFlags)
 
+        // BALANCED (~250 ms) still gives a scanner ~24 chances inside its 6 s LOSS_TIMEOUT_MS; LOW_POWER (~1 s) would leave
+        // ~6, too few against the multi-second gaps real hardware shows. HIGH power is what RSSI_THRESHOLD is calibrated
+        // for: a lower level shrinks the "nearby" radius and the Mac locks with the phone on the desk.
         val settings = AdvertiseSettings.Builder()
-            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
             .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
             .setConnectable(false)
             .build()

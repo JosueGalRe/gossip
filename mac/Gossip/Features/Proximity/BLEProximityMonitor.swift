@@ -17,8 +17,8 @@ import Combine
 /// to *not* share that noisiness. Started at 3s, but confirmed live that a transient
 /// signal gap of a few seconds — not an actual departure — can happen on real hardware
 /// and falsely trip a 3s window; 6s is the current tradeoff between latency and that
-/// false-positive risk. At a ~100ms advertise interval this is still ~60 consecutive
-/// missed advertisements before firing, not a hair-trigger.
+/// false-positive risk. At the phone's ~250ms advertise interval this is still ~24
+/// consecutive missed advertisements before firing, not a hair-trigger.
 final class BLEProximityMonitor: NSObject, ObservableObject, CBCentralManagerDelegate {
     static let manufacturerId: UInt16 = 0xFFFF
     static let magic: [UInt8] = [0x43, 0x6E] // ASCII "Cn"

@@ -101,9 +101,12 @@ This number moved twice during live testing: an initial conservative 15s was tig
 latency, but 3s turned out to be short enough that a real, transient signal gap (not an actual
 departure) tripped it as a false positive on real hardware — confirmed live: the Mac locked itself
 within ~15 seconds of a fresh app launch while the phone hadn't moved. 6s is the current balance.
-At the advertise interval both platforms use (`ADVERTISE_MODE_LOW_LATENCY`/`allowDuplicates: true`,
-roughly one advertisement every ~100ms while both ends are foregrounded), 6 seconds of total silence
-is still on the order of 60 consecutive missed advertisements, not a hair-trigger. Revisit if real
+At the advertise interval the phone uses (`ADVERTISE_MODE_BALANCED`, roughly one advertisement every
+~250ms, scanned with `allowDuplicates: true`), 6 seconds of total silence is still on the order of 24
+consecutive missed advertisements, not a hair-trigger. It was `ADVERTISE_MODE_LOW_LATENCY` (~100ms, ~60
+missed) until that proved to be a needless background radio cost; `ADVERTISE_MODE_LOW_POWER` (~1s, ~6
+missed) is too few for this timeout. The TX power stays `ADVERTISE_TX_POWER_HIGH`: the −75 dBm floor is
+calibrated against it, and a lower level shrinks the "in range" radius. Revisit if real
 background/Doze-throttled advertise intervals (slower than foreground) turn out to make even this
 trigger-happy in practice — this number assumes the foreground-like advertise rate holds.
 

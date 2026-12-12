@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -36,13 +35,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
@@ -460,106 +456,6 @@ private fun AppIcon(packageName: String) {
         Image(bitmap = bitmap, contentDescription = null, modifier = Modifier.size(36.dp))
     } else {
         androidx.compose.foundation.layout.Spacer(Modifier.size(36.dp))
-    }
-}
-
-private enum class HistoryFilter(val title: String) { ALL("All"), IMAGES("Images"), FAVORITES("Favorites") }
-
-@Composable
-fun ColumnScope.ClipboardHistoryContent(onCopy: (io.github.josuegalre.mando.features.clipboard.ClipboardHistoryEntry) -> Unit) {
-    val store = ClipboardHistoryStore.getInstance(LocalContext.current)
-    val enabled by store.enabled.collectAsState()
-    val entries by store.entries.collectAsState()
-    var query by rememberSaveable { mutableStateOf("") }
-    var filter by rememberSaveable { mutableStateOf(HistoryFilter.ALL) }
-    var confirmClear by remember { mutableStateOf(false) }
-
-    if (!enabled) {
-        Text("History is off. Turn it on to keep future copies on this device.")
-        PrimaryAction("Turn on history") { store.setEnabled(true) }
-        return
-    }
-    OutlinedTextField(
-        value = query, onValueChange = { query = it }, placeholder = { Text("Search clipboard") },
-        leadingIcon = { Icon(Icons.Default.Search, null) }, shape = RoundedCornerShape(20.dp),
-        singleLine = true, modifier = Modifier.fillMaxWidth()
-    )
-    Row(Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-        HistoryFilter.entries.forEach { option ->
-            ToggleButton(checked = filter == option, onCheckedChange = { filter = option },
-                shapes = when (option) {
-                    HistoryFilter.ALL -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                    HistoryFilter.IMAGES -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                    HistoryFilter.FAVORITES -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                }) { Text(option.title) }
-        }
-    }
-    val shown = remember(entries, query, filter) {
-        val matches = store.filtered(query)
-        when (filter) {
-            HistoryFilter.ALL -> matches
-            HistoryFilter.IMAGES -> matches.filter { it.isImage }
-            HistoryFilter.FAVORITES -> matches.filter { it.pinned }
-        }
-    }
-    LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (shown.isEmpty()) item {
-            Text(when {
-                entries.isEmpty() -> "Text and images you copy will appear here."
-                query.isNotBlank() -> "No matches"
-                filter == HistoryFilter.FAVORITES -> "Tap the star on a copy to save a favorite."
-                else -> "No images yet"
-            }, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        items(shown, key = { it.id }) { entry ->
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-                .clickable(onClickLabel = "Copy") { onCopy(entry) }.padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (entry.isImage) {
-                        val thumb by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null) {
-                            value = withContext(Dispatchers.IO) {
-                                store.imageBytes(entry)?.let { bytes ->
-                                    val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
-                                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
-                                }
-                            }
-                        }
-                        Box(Modifier.size(width = 160.dp, height = 96.dp).clip(RoundedCornerShape(12.dp))) {
-                            val image = thumb
-                            if (image == null) Text(entry.text) else Image(image, entry.text, Modifier.fillMaxSize())
-                        }
-                    } else Text(entry.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        (if (entry.remote) "From another device · " else "") +
-                            android.text.format.DateUtils.getRelativeTimeSpanString(entry.date),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(onClick = { store.togglePin(entry.id) }) {
-                    Icon(if (entry.pinned) Icons.Default.Star else Icons.Default.StarBorder,
-                        if (entry.pinned) "Remove from favorites" else "Add to favorites", tint = MaterialTheme.colorScheme.primary)
-                }
-                IconButton(onClick = { store.remove(entry.id) }) {
-                    Icon(Icons.Default.DeleteOutline, "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Saved on this device", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick = { confirmClear = true }, enabled = entries.isNotEmpty()) { Text("Clear all (${entries.size})") }
-    }
-    if (confirmClear) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirmClear = false },
-            title = { Text("Delete all clipboard history?") },
-            text = { Text("This includes favorites.") },
-            confirmButton = { TextButton(onClick = { store.clear(); confirmClear = false }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } }
-        )
     }
 }
 

@@ -50,6 +50,31 @@ class ClipboardHistoryStoreTest {
     }
 
     @Test
+    fun `link filter matches a whole link and not text containing a link`() {
+        val s = store()
+        s.record(" HTTPS://example.org/guide?q=1 ", true)
+        s.record("https://example.org/guide and notes", false)
+        s.record("Read https://example.org", false)
+        assertEquals(listOf(" HTTPS://example.org/guide?q=1 "), s.filtered("guide").filter { it.isLink }.map { it.text })
+    }
+
+    @Test
+    fun `clearing recent copies keeps favorite files until history is turned off`() {
+        val (s, dir) = imageStore()
+        s.recordImage(byteArrayOf(1), 10, 20, false)
+        val image = s.entries.value.single()
+        s.togglePin(image.id)
+        s.record("Image 10×20", false)
+        assertEquals(false, s.entries.value.first().isImage)
+        s.recordImage(byteArrayOf(2), 100, 200, true)
+        s.clear(keepFavorites = true)
+        assertEquals(listOf(image.copy(pinned = true)), s.entries.value)
+        assertEquals(listOf(image.imageFile), dir.list()!!.toList())
+        s.setEnabled(false)
+        assertTrue(dir.list()!!.isEmpty())
+    }
+
+    @Test
     fun `an image is stored and the same image moves to the top`() {
         val (s, dir) = imageStore()
         val a = byteArrayOf(1, 2, 3); val b = byteArrayOf(4, 5, 6)

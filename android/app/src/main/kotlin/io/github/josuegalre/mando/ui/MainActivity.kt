@@ -537,17 +537,8 @@ fun ConnectHomeScreen(
                 MessagesSettingsContent()
             }
 
-            SettingsPage.CLIPBOARD_HISTORY -> {
-                SettingsPageScaffold("Clipboard history", onBack = ::back, scroll = false) {
-                    ClipboardHistoryContent { entry ->
-                        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        if (entry.isImage) {
-                            val png = io.github.josuegalre.mando.features.clipboard.ClipboardHistoryStore.getInstance(context).imageBytes(entry)
-                            if (png != null) io.github.josuegalre.mando.features.clipboard.ClipboardSyncManager.putPngOnClipboard(context, cm, png)
-                            else android.widget.Toast.makeText(context, "Image unavailable", android.widget.Toast.LENGTH_SHORT).show()
-                        } else cm.setPrimaryClip(android.content.ClipData.newPlainText("Mando", entry.text))
-                    }
-                }
+            SettingsPage.CLIPBOARD_HISTORY -> SettingsPageScaffold("Clipboard history", onBack = ::back, scroll = false) {
+                ClipboardHistoryContent()
             }
 
             SettingsPage.FEATURES -> SettingsPageScaffold("Sync settings", onBack = ::back) {

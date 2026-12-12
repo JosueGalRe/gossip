@@ -26,7 +26,10 @@ data class ClipboardHistoryEntry(
     val digest: String? = null
 ) {
     val isImage: Boolean get() = imageFile != null
+    val isLink: Boolean get() = !isImage && webLink.matches(text.trim())
 }
+
+private val webLink = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
 
 /**
  * Searchable, pinnable history of clipboard text, kept on this device only (app-private prefs): never sent to a peer
@@ -51,7 +54,7 @@ class ClipboardHistoryStore(private val prefs: SharedPreferences, private val im
     fun record(text: String, remote: Boolean, now: Long = System.currentTimeMillis()) {
         if (!_enabled.value || text.isBlank() || text.toByteArray().size > MAX_ENTRY_BYTES) return
         val list = _entries.value.toMutableList()
-        val i = list.indexOfFirst { it.text == text }
+        val i = list.indexOfFirst { !it.isImage && it.text == text }
         if (i >= 0) {
             list.add(0, list.removeAt(i).copy(date = now))
         } else {
@@ -95,11 +98,11 @@ class ClipboardHistoryStore(private val prefs: SharedPreferences, private val im
         commit(_entries.value.filterNot { it.id == id })
     }
 
-    /** Wipes everything, pinned included (and every stored image file). */
     @Synchronized
-    fun clear() {
-        deleteImages(_entries.value)
-        commit(emptyList())
+    fun clear(keepFavorites: Boolean = false) {
+        val (keep, remove) = _entries.value.partition { keepFavorites && it.pinned }
+        deleteImages(remove)
+        commit(keep)
     }
 
     private fun deleteImages(removed: List<ClipboardHistoryEntry>) {

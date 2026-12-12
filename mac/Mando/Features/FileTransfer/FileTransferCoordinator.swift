@@ -7,6 +7,10 @@ import Combine
 final class FileTransferCoordinator: ObservableObject {
     /// The latest line to show in the menu (progress or the last outcome); nil when nothing has happened.
     @Published private(set) var status: String?
+    private var statusPeerID: String?
+    @Published private(set) var activity: [FileTransferInfo] = []
+
+    func status(for peer: String) -> String? { peer == statusPeerID ? status : nil }
 
     private(set) var manager: FileTransferManager!
     private weak var transport: TransportManager?
@@ -16,6 +20,7 @@ final class FileTransferCoordinator: ObservableObject {
     /// This fork: the Droppy bridge answers an offer in the notch while a droplet is connected, returning true; otherwise the
     /// alert asks. Main queue.
     var offerHandler: ((IncomingFileOffer) -> Bool)?
+    var showingInbox: () -> Bool = { false }
     /// This fork: every transfer change, for the Droppy bridge. Main queue.
     let changes = PassthroughSubject<FileTransferInfo, Never>()
 
@@ -62,10 +67,20 @@ final class FileTransferCoordinator: ObservableObject {
     }
 
     func send(_ urls: [URL], to device: TrustedDevice) {
+        guard transport?.connectivity(device.id) == .direct else {
+            statusPeerID = device.id
+            status = "Connect directly to \(device.deviceName) to send files."
+            return
+        }
         for url in urls where url.isFileURL {
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 do { _ = try self?.manager.sendFile(to: device.deviceId, url: url) }
-                catch { DispatchQueue.main.async { self?.status = "Could not send \(url.lastPathComponent): \(error.localizedDescription)" } }
+                catch {
+                    DispatchQueue.main.async { [weak self] in
+                        self?.statusPeerID = device.id
+                        self?.status = "Could not send \(url.lastPathComponent): \(error.localizedDescription)"
+                    }
+                }
             }
         }
     }
@@ -82,7 +97,7 @@ final class FileTransferCoordinator: ObservableObject {
     }
 
     private func prompt(_ offer: IncomingFileOffer) {
-        if offerHandler?(offer) == true { return }
+        if offerHandler?(offer) == true || showingInbox() { return }
         let alert = NSAlert()
         alert.messageText = "\(offer.peerName) wants to send you a file"
         alert.informativeText = "\(offer.name)\n\(ByteCountFormatter.string(fromByteCount: offer.size, countStyle: .file)) · saved to your Downloads folder"
@@ -98,8 +113,20 @@ final class FileTransferCoordinator: ObservableObject {
     }
 
     private func show(_ info: FileTransferInfo) {
+        if let index = activity.firstIndex(where: { $0.transferId == info.transferId }) {
+            activity[index] = info
+        } else {
+            activity.insert(info, at: 0)
+        }
+        if activity.count > 30, let index = activity.lastIndex(where: \.finished) { activity.remove(at: index) }
         changes.send(info)
+        if info.finished, let alert = alerts[info.transferId], NSApp.modalWindow === alert.window {
+            NSApp.abortModal()
+        }
+        statusPeerID = info.peerId
         switch info.state {
+        case "offered": status = info.outgoing ? "Waiting for acceptance: \(info.name)" : "Incoming file: \(info.name)"
+        case "waiting": status = info.bytes == info.size ? "Waiting for confirmation: \(info.name)" : "Waiting to resume: \(info.name)"
         case "done": status = info.outgoing ? "Sent \(info.name)" : "Received \(info.name)"
         case "failed", "rejected", "cancelled": status = "\(info.name): \(info.state)"
         default:

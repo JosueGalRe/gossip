@@ -21,6 +21,11 @@ final class ControlEventTap {
     // MARK: Permissions
 
     static var accessibilityGranted: Bool { AXIsProcessTrusted() }
+    static var accessibilityName: String {
+        if #available(macOS 27.3, *) { return "System & App Protection Override" }
+        if #available(macOS 27, *) { return "Device Control and Data Access" }
+        return "Accessibility"
+    }
     static var inputMonitoringGranted: Bool { CGPreflightListenEventAccess() }
 
     static func requestAccessibility() {

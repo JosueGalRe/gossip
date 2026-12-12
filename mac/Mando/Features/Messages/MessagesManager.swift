@@ -70,7 +70,7 @@ enum MessagesWire {
 /// Requests are queries and safe to repeat. A send carries a per-attempt `attemptId` and is re-sent with the **same** id
 /// until the phone answers, because the phone texts at most once per id.
 final class MessagesManager: ObservableObject {
-    enum Viewer { case window, droppy }
+    enum Viewer { case window, detached, droppy }
     struct Conversation: Equatable {
         var threadId: String?
         var messages: [ChatMessage] = []
@@ -84,8 +84,6 @@ final class MessagesManager: ObservableObject {
     var openThreadId: String? { conversations[.window]?.threadId }
     @Published private(set) var error: String?
     @Published private(set) var loading = false
-    /// The phone a new conversation (composer) is sent through.
-    @Published var composePhoneId: String?
 
     private let transport: TransportManager
     private let devices: TrustedDevicesStore
@@ -97,7 +95,7 @@ final class MessagesManager: ObservableObject {
     let sendResults = PassthroughSubject<(attempt: String, phoneId: String, ok: Bool?), Never>()
     private var retryTimer: Timer?
     /// Set after sending to a new number from the composer, so the conversation opens once the phone lists it.
-    private var openAddressWhenListed: (phoneId: String, address: String)?
+    private var openAddressWhenListed: [Viewer: (phoneId: String, address: String)] = [:]
     /// Every paired phone's contacts (from the phone, cached on this Mac), by phone id.
     @Published private(set) var contactsByPhone: [String: [PhoneContact]] = [:]
     private let contactsCache = ContactsCache()
@@ -125,6 +123,21 @@ final class MessagesManager: ObservableObject {
             } }
         }
         rebuild()
+        devices.$devices
+            .map { Set($0.filter { $0.deviceType == .androidPhone }.map(\.id)) }
+            .removeDuplicates().dropFirst()
+            .sink { [weak self] ids in
+                guard let self else { return }
+                byPhone = byPhone.filter { ids.contains($0.key) }
+                contactsByPhone = contactsByPhone.filter { ids.contains($0.key) }
+                assemblers = assemblers.filter { ids.contains($0.key) }
+                for (viewer, conversation) in conversations {
+                    let phone = conversation.threadId?.components(separatedBy: "|").first ?? openAddressWhenListed[viewer]?.phoneId
+                    if let phone, !ids.contains(phone) { openThread(nil, in: viewer) }
+                }
+                rebuild()
+                if isOpen { DispatchQueue.main.async { [weak self] in self?.refreshThreads() } }
+            }.store(in: &cancellables)
         transport.router.register(prefix: "messages.") { [weak self] envelope in
             DispatchQueue.main.async { self?.handle(envelope) }
         }
@@ -163,9 +176,6 @@ final class MessagesManager: ObservableObject {
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
             if self?.isOpen == true { self?.refreshThreads() }
         }
-        if viewer == .window, !phones.contains(where: { $0.deviceId == composePhoneId }) {
-            composePhoneId = reachablePhones.first?.deviceId ?? phones.first?.deviceId
-        }
         refreshThreads()
     }
 
@@ -197,7 +207,7 @@ final class MessagesManager: ObservableObject {
 
     func refreshThreads() {
         guard FeatureSettings.shared.isEnabled(.messages) else { error = "Messages is turned off in Mando's Settings on this Mac."; return }
-        guard !phones.isEmpty else { error = "No paired phone."; return }
+        guard !phones.isEmpty else { loading = false; error = "No paired phone."; return }
         let targets = reachablePhones
         guard !targets.isEmpty else {
             // Not an error yet: Gossip may have just started. The connection observer refreshes as soon as a phone appears.
@@ -217,14 +227,12 @@ final class MessagesManager: ObservableObject {
     }
 
     func openThread(_ id: String?, in viewer: Viewer = .window) {
-        if viewer == .window { openAddressWhenListed = nil }
+        openAddressWhenListed[viewer] = nil
         let thread = threads.first { $0.id == id }
         conversations[viewer] = Conversation(threadId: id, messages: thread.map { messagesCache.loadMessages($0.id) } ?? [])
         historyRequests = historyRequests.filter { id, _ in conversations.values.contains { $0.threadId == id } }
         if let thread { loadHistory(thread) }
     }
-
-    func showError(_ text: String) { error = text }
 
     /// The conversation with `address` on `phoneId`, if one exists (numbers compare regardless of formatting).
     func thread(forAddress address: String, phoneId: String) -> MessageThread? {
@@ -247,11 +255,11 @@ final class MessagesManager: ObservableObject {
         guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         guard pending[attempt] == nil else { return }
         let messageId = "local-\(attempt)"
-        if viewer == .window || conversations[viewer]?.threadId != nil {
+        if viewer != .droppy || conversations[viewer]?.threadId != nil {
             conversations[viewer, default: Conversation()].messages.append(
                 ChatMessage(id: messageId, date: Date(), outgoing: true, body: body, sending: true))
         }
-        if viewer == .window, openThreadId == nil { openAddressWhenListed = (phoneId, address) }
+        if viewer != .droppy, conversations[viewer]?.threadId == nil { openAddressWhenListed[viewer] = (phoneId, address) }
         pending[attempt] = PendingSend(address: address, body: body, to: phoneId, tries: 1, lastSent: Date(), messageId: messageId)
         transmit(attempt)
         retryTimer = retryTimer ?? Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.retryPending() }
@@ -264,7 +272,7 @@ final class MessagesManager: ObservableObject {
 
     private func retryPending() {
         for (attempt, p) in pending where Date().timeIntervalSince(p.lastSent) > 4 {
-            if p.tries >= 4 {
+            if p.tries >= 4 || !devices.isTrusted(deviceId: p.to) || !FeatureSettings.shared.isEnabled(.messages) {
                 markMessage(p.messageId) { $0.sending = false; $0.failed = true; $0.unconfirmed = true }
                 pending[attempt] = nil
                 sendResults.send((attempt, p.to, nil))
@@ -301,11 +309,11 @@ final class MessagesManager: ObservableObject {
             return MessageThread(id: t.id, phoneId: t.phoneId, phoneName: t.phoneName, remoteId: t.remoteId, address: t.address,
                                  name: name, snippet: t.snippet, date: t.date, outgoing: t.outgoing, unread: t.unread)
         }.sorted { $0.date > $1.date }
-        if openThreadId == nil, let target = openAddressWhenListed,
-           let thread = thread(forAddress: target.address, phoneId: target.phoneId) {
-            let waiting = messages
-            openThread(thread.id)
-            conversations[.window]?.messages = waiting
+        for (viewer, target) in openAddressWhenListed {
+            guard let thread = thread(forAddress: target.address, phoneId: target.phoneId) else { continue }
+            let waiting = conversations[viewer]?.messages ?? []
+            openThread(thread.id, in: viewer)
+            conversations[viewer]?.messages = waiting
         }
     }
 

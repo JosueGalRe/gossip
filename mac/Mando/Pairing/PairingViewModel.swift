@@ -58,7 +58,7 @@ final class PairingViewModel: ObservableObject {
             switch event {
             case .succeeded(let peer):
                 self.state = .paired(deviceName: peer.deviceName)
-                NotificationCenter.default.post(name: .gossipDevicePaired, object: nil)
+                NotificationCenter.default.post(name: .gossipDevicePaired, object: peer.deviceId)
             case .wrongCode(let left):
                 if case .showingCode(let code, _) = self.state { self.state = .showingCode(code: code, attemptsLeft: left) }
             case .tooManyAttempts:
@@ -77,7 +77,7 @@ final class PairingViewModel: ObservableObject {
                 guard let self, self.state != .idle else { return }
                 self.pendingConfirmation = nil
                 self.state = .paired(deviceName: peer.deviceName)
-                NotificationCenter.default.post(name: .gossipDevicePaired, object: nil)
+                NotificationCenter.default.post(name: .gossipDevicePaired, object: peer.deviceId)
             }
         }
     }

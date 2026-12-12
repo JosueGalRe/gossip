@@ -125,24 +125,43 @@ private struct SoftTopEdge: ViewModifier {
 
 // MARK: - Views
 
+/// Owned by the window, so navigating to another tool doesn't discard an unsent message.
+final class MessageComposer: ObservableObject {
+    @Published var phoneId: String?
+    @Published var draft = ""
+    @Published var to = ""
+    @Published var pickedNumber: String?
+}
+
 struct MessagesView: View {
     @ObservedObject var manager: MessagesManager
+    @ObservedObject var compose: MessageComposer
+    var viewer: MessagesManager.Viewer = .window
     @State private var query = ""
-    @State private var draft = ""
-    @State private var composeTo = ""
-    /// A contact picked from the suggestions (the typed text is then just their name).
-    @State private var pickedNumber: String?
+    @State private var validationError: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var threadID: String? { manager.conversations[viewer]?.threadId }
+    private var thread: MessageThread? { manager.threads.first { $0.id == threadID } }
+    private var messages: [ChatMessage] { manager.conversations[viewer]?.messages ?? [] }
 
     var body: some View {
-        NavigationSplitView {
+        HSplitView {
             sidebar
-                .navigationSplitViewColumnWidth(min: 250, ideal: 300, max: 380)
-        } detail: {
-            detail
+                .frame(minWidth: 210, idealWidth: 260, maxWidth: 360)
+            detail.frame(minWidth: 310)
         }
-        .navigationSplitViewStyle(.balanced)
-        .frame(minWidth: 680, minHeight: 440)
-        .onAppear { manager.open() }
+        .onAppear { manager.open(viewer) }
+        .onChange(of: manager.phones.map(\.id), initial: true) { _, phones in
+            if let phone = compose.phoneId, !phones.contains(phone) {
+                compose.to = ""
+                compose.pickedNumber = nil
+                compose.phoneId = nil
+            }
+            if compose.phoneId == nil { compose.phoneId = phones.first }
+        }
+        .onChange(of: threadID) { validationError = nil }
+        .onDisappear { manager.close(viewer) }
     }
 
     // MARK: Sidebar
@@ -152,30 +171,44 @@ struct MessagesView: View {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary).font(.system(size: 12))
                 TextField("Search", text: $query).textFieldStyle(.plain)
+                Button("New Message", systemImage: "square.and.pencil") {
+                    manager.openThread(nil, in: viewer)
+                    compose.to = ""
+                    compose.pickedNumber = nil
+                    compose.draft = ""
+                    compose.phoneId = manager.phones.first?.id
+                    validationError = nil
+                }
+                .keyboardShortcut("n")
+                .help("New Message")
+                if viewer == .window {
+                    Button("Open in New Window", systemImage: "macwindow.badge.plus") {
+                        MessagesWindow.show(manager: manager)
+                    }.help("Open in New Window")
+                }
             }
-            .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(nsColor: .quaternaryLabelColor).opacity(0.5)))
-            .padding(.horizontal, 10).padding(.vertical, 8)
+            .labelStyle(.iconOnly).buttonStyle(.borderless)
+            .padding(12)
 
-            List(selection: Binding(get: { manager.openThreadId }, set: { manager.openThread($0) })) {
+            List(selection: Binding(get: { threadID }, set: { selected in
+                guard let selected, selected != threadID else { return }
+                compose.draft = ""
+                compose.to = ""
+                compose.pickedNumber = nil
+                manager.openThread(selected, in: viewer)
+            })) {
                 ForEach(filtered) { thread in
-                    ThreadRow(thread: thread, showPhone: manager.reachablePhones.count > 1)
+                    ThreadRow(thread: thread, showPhone: manager.phones.count > 1)
                         .tag(thread.id)
                         .listRowSeparator(.hidden)
                 }
             }
-            .listStyle(.sidebar)
+            .listStyle(.inset)
             .overlay {
                 if filtered.isEmpty {
                     Text(manager.loading ? "Loading…" : (query.isEmpty ? "No Conversations" : "No Results"))
                         .foregroundStyle(.secondary)
                 }
-            }
-        }
-        .toolbar {
-            ToolbarItem(placement: .automatic) {
-                Button { manager.startComposing() } label: { Image(systemName: "square.and.pencil") }
-                    .help("New Message")
             }
         }
     }
@@ -188,23 +221,24 @@ struct MessagesView: View {
 
     // MARK: Detail
 
-    private var composing: Bool { manager.openThreadId == nil }
+    private var composing: Bool { threadID == nil }
 
     private var recipient: String {
-        composing ? (pickedNumber ?? composeTo.trimmingCharacters(in: .whitespaces)) : (manager.openThread?.address ?? "")
+        composing ? (compose.pickedNumber ?? compose.to.trimmingCharacters(in: .whitespaces)) : (thread?.address ?? "")
     }
 
     /// Contacts matching what was typed in "To:"; picking one fills in their number and the phone it belongs to.
     @ViewBuilder
     private var suggestionList: some View {
-        let matches = pickedNumber == nil ? manager.suggestions(for: composeTo) : []
+        let matches = compose.pickedNumber == nil ? manager.suggestions(for: compose.to) : []
         if !matches.isEmpty {
             VStack(spacing: 0) {
                 ForEach(Array(matches.enumerated()), id: \.offset) { _, m in
                     Button {
-                        composeTo = m.contact.name
-                        pickedNumber = m.number
-                        manager.composePhoneId = m.phoneId
+                        compose.to = m.contact.name
+                        compose.pickedNumber = m.number
+                        compose.phoneId = m.phoneId
+                        validationError = nil
                     } label: {
                         HStack(spacing: 10) {
                             Avatar(title: m.contact.name, isNumber: false, size: 28)
@@ -220,48 +254,53 @@ struct MessagesView: View {
         }
     }
 
-    private var phoneId: String? { composing ? manager.composePhoneId : manager.openThread?.phoneId }
+    private var phoneId: String? { composing ? compose.phoneId : thread?.phoneId }
 
     private var detail: some View {
         VStack(spacing: 0) {
             if composing {
                 HStack(spacing: 8) {
                     Text("To:").foregroundStyle(.secondary)
-                    TextField("Name or phone number", text: Binding(get: { composeTo }, set: { composeTo = $0; pickedNumber = nil }))
+                    TextField("Name or phone number", text: Binding(get: { compose.to }, set: {
+                        if !messages.isEmpty { manager.openThread(nil, in: viewer) }
+                        compose.to = $0
+                        compose.pickedNumber = nil
+                        validationError = nil
+                    }))
                         .textFieldStyle(.plain)
                     if manager.phones.count > 1 {
-                        Picker("", selection: Binding(get: { manager.composePhoneId ?? "" }, set: { manager.composePhoneId = $0 })) {
+                        Picker("Phone", selection: Binding(get: { compose.phoneId ?? "" }, set: {
+                            if !messages.isEmpty { manager.openThread(nil, in: viewer) }
+                            compose.phoneId = $0
+                        })) {
                             ForEach(manager.phones) { Text("via \($0.deviceName)").tag($0.deviceId) }
                         }.labelsHidden().fixedSize()
                     }
                 }
-                .padding(.horizontal, 16).padding(.bottom, 10).padding(.top, 36) // clears the traffic lights
+                .padding(.horizontal, 16).padding(.vertical, 12)
                 Divider()
                 suggestionList
+            }
+            if let error = validationError ?? manager.error {
+                Text(error).font(.callout).foregroundStyle(.secondary).padding(8)
             }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 2) { conversation }
                         .padding(.horizontal, 16).padding(.bottom, 12).padding(.top, composing ? 12 : 124) // room for the floating header
                 }
-                .onChange(of: manager.messages) { _, new in
-                    if let last = new.last?.id { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last, anchor: .bottom) } }
+                .onChange(of: messages, initial: true) { _, new in
+                    if let last = new.last?.id {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { proxy.scrollTo(last, anchor: .bottom) }
+                    }
                 }
                 // Messages scroll under the header and fade out into a soft blur at the top, like Apple's Messages.
                 .modifier(SoftTopEdge())
+                .overlay(alignment: .top) { if !composing { conversationHeader } }
             }
             composer
         }
         .background(Color(nsColor: .textBackgroundColor))
-        .overlay(alignment: .top) { conversationHeader.ignoresSafeArea(.container, edges: .top) }
-        .overlay(alignment: .top) {
-            // Below the floating header, which would otherwise cover it.
-            if let error = manager.error {
-                Text(error).font(.callout).foregroundStyle(.white).multilineTextAlignment(.center).padding(8).frame(maxWidth: .infinity)
-                    .background(MessagesStyle.failed, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .padding(.horizontal, 16).padding(.top, composing ? 80 : 60)
-            }
-        }
     }
 
     /// How far the avatar sits below its natural spot, overlapping the name capsule more (points).
@@ -271,7 +310,7 @@ struct MessagesView: View {
     /// Messages. Floats above the messages, which blur out beneath it.
     private var conversationHeader: some View {
         VStack(spacing: -4) {
-            if let t = manager.openThread {
+            if let t = thread {
                 Avatar(title: t.title, isNumber: isPhoneNumber(t.title), size: 56)
                     .offset(y: Self.avatarDrop) // moves only the avatar; the name stays put
                     .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
@@ -289,7 +328,7 @@ struct MessagesView: View {
 
     @ViewBuilder
     private var conversation: some View {
-        let items = manager.messages
+        let items = messages
         ForEach(Array(items.enumerated()), id: \.element.id) { index, m in
             let previous = index > 0 ? items[index - 1] : nil
             let next = index + 1 < items.count ? items[index + 1] : nil
@@ -331,7 +370,7 @@ struct MessagesView: View {
 
     private var composer: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField("Text Message • SMS", text: $draft, axis: .vertical)
+            TextField("Text Message • SMS", text: $compose.draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .lineLimit(1...6)
                 .padding(.leading, 14).padding(.trailing, 36).padding(.vertical, 7)
@@ -344,6 +383,7 @@ struct MessagesView: View {
                         Image(systemName: "arrow.up.circle.fill").font(.system(size: 24)).foregroundStyle(MessagesStyle.sms)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Send Message")
                     .padding(.trailing, 4).padding(.bottom, 3)
                     .opacity(canSend ? 1 : 0)
                     .disabled(!canSend)
@@ -353,24 +393,24 @@ struct MessagesView: View {
         .padding(.horizontal, 14).padding(.vertical, 10)
     }
 
-    private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !recipient.isEmpty && phoneId != nil }
+    private var canSend: Bool {
+        !compose.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !recipient.isEmpty
+            && manager.reachablePhones.contains { $0.id == phoneId }
+    }
 
     private func sendDraft() {
-        guard canSend, var phoneId else { return }
-        var to = recipient
-        if composing, pickedNumber == nil, !isPhoneNumber(to) {
-            // A name was typed instead of picked from the suggestions: use the best matching contact.
-            guard let match = manager.suggestions(for: to).first else {
-                manager.showError("No contact matches \"\(to)\". Pick one from the suggestions or type a phone number.")
-                return
-            }
-            to = match.number; phoneId = match.phoneId
-            composeTo = match.contact.name; pickedNumber = match.number; manager.composePhoneId = match.phoneId
+        guard canSend, let phoneId else { return }
+        let to = recipient
+        if composing, compose.pickedNumber == nil, !isPhoneNumber(to) {
+            validationError = "Choose a contact from the suggestions or type a phone number."
+            return
         }
+        guard compose.draft.utf16.count <= 1600 else { validationError = "Message is too long."; return }
+        validationError = nil
         // Messaging someone who already has a conversation continues that conversation rather than starting a second one.
-        if composing, let existing = manager.thread(forAddress: to, phoneId: phoneId) { manager.openThread(existing.id) }
-        manager.send(body: draft, to: to, via: phoneId)
-        draft = ""
+        if composing, let existing = manager.thread(forAddress: to, phoneId: phoneId) { manager.openThread(existing.id, in: viewer) }
+        manager.send(body: compose.draft, to: to, via: phoneId, from: viewer)
+        compose.draft = ""
     }
 }
 
@@ -399,7 +439,7 @@ private struct ThreadRow: View {
     }
 }
 
-/// Show Mando in the Dock while Messages is open, then return to the menu bar.
+/// An explicitly detached chat has its own recipient and composer.
 enum MessagesWindow {
     private static var window: NSWindow?
     private static let closeObserver = CloseObserver()
@@ -407,29 +447,30 @@ enum MessagesWindow {
 
     private final class CloseObserver: NSObject, NSWindowDelegate {
         func windowWillClose(_ notification: Notification) {
-            NSApp.setActivationPolicy(.accessory)
-            MessagesWindow.manager?.close()
+            MessagesWindow.manager?.close(.detached)
+            MessagesWindow.window = nil
+            MandoWorkspace.hideDockIfIdle(closing: notification.object as? NSWindow)
         }
     }
+
+    static func close() { window?.close() }
 
     static func show(manager: MessagesManager) {
         self.manager = manager
         if window == nil {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 920, height: 620),
-                             styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
+                             styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
             w.title = "Messages"
-            w.titleVisibility = .hidden // the conversation header and the sidebar already say what this is
-            w.titlebarAppearsTransparent = true
-            // The toolbar's title-bar strip would cover the conversation header in full screen, so full screen is not offered.
-            w.collectionBehavior.insert(.fullScreenNone)
             w.isReleasedWhenClosed = false
             w.delegate = closeObserver
-            w.contentView = NSHostingView(rootView: MessagesView(manager: manager))
-            w.setFrameAutosaveName("GossipMessages")
+            manager.openThread(manager.openThreadId, in: .detached)
+            w.contentView = NSHostingView(rootView: MessagesView(manager: manager, compose: MessageComposer(), viewer: .detached))
+            w.contentMinSize = NSSize(width: 540, height: 400)
             w.center()
+            w.setFrameAutosaveName("GossipMessages")
             window = w
         }
-        manager.open() // also when the window is re-shown after being closed
+        manager.open(.detached)
         NSApp.setActivationPolicy(.regular)
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

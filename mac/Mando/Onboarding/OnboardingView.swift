@@ -2,20 +2,11 @@ import SwiftUI
 import CoreBluetooth
 import UserNotifications
 
-/// First-run guided setup, shown once (`OnboardingPreferences.isCompleted`) and
-/// re-enterable later from the menu bar's "Run Setup Again…" button. Chrome around
-/// existing mechanisms only — pairing, Bluetooth, notifications, and DND sync setup are
-/// all pre-existing features this just sequences into one guided flow for a first-time
-/// user, matching the Android onboarding flow's design intent (see
-/// `HANDOFF_ONBOARDING_AND_POLISH.md` Phase 2). Mac has no Instant-Hotspot-style
-/// privileged-call/mechanism-probing step — there's no Mac-side equivalent gap, per that
-/// handoff's own Phase 3 audit note — so this is shorter than Android's counterpart.
 struct OnboardingView: View {
-    /// Opens the same "Pair New Device…" flow `MenuBarView`'s button does.
     var onPairNewDevice: () -> Void
-    /// Opens the same "Do Not Disturb Sync Setup…" window `MenuBarView`'s button does.
     var onOpenDNDSetup: () -> Void
-    var notificationAuthorizationStatus: () -> UNAuthorizationStatus
+    @ObservedObject var notifications: NotificationMirrorManager
+    @ObservedObject var droppy: DroppyBridge
     var onOpenNotificationSettings: () -> Void
     var onFinish: () -> Void
 
@@ -24,20 +15,16 @@ struct OnboardingView: View {
     }
 
     @State private var step: Step = .otherDevice
-    @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var notificationStatus: UNAuthorizationStatus { notifications.authorizationStatus }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 80, height: 80)
+                .frame(maxWidth: .infinity).accessibilityHidden(true)
+            Text("Set Up Mando").font(.largeTitle.bold()).frame(maxWidth: .infinity)
             ProgressView(value: Double(step.rawValue + 1), total: Double(Step.allCases.count))
-
-            Text("Set up Mando")
-                .font(.title2)
-                .bold()
-
-            // Cross-fade between steps rather than an instant cut, per
-            // `docs/design-system.md`'s motion guidance — a real state change (the user
-            // just clicked Continue) should read as the UI responding, not just
-            // re-rendering.
+                .accessibilityLabel("Setup progress")
             Group {
                 switch step {
                 case .otherDevice:
@@ -49,11 +36,14 @@ struct OnboardingView: View {
                 }
             }
             .transition(.opacity)
-            .animation(.default, value: step)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: step)
         }
         .padding(24)
-        .frame(width: 420)
-        .onAppear { notificationStatus = notificationAuthorizationStatus() }
+        .frame(maxWidth: 480)
+        .onAppear { notifications.refreshAuthorizationStatus() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            notifications.refreshAuthorizationStatus()
+        }
         // A pairing finished from the first step: carry straight on.
         .onReceive(NotificationCenter.default.publisher(for: .gossipDevicePaired)) { _ in
             if step == .otherDevice { step = .permissions }
@@ -62,30 +52,27 @@ struct OnboardingView: View {
 
     @ViewBuilder
     private var otherDeviceStep: some View {
-        Text("Do you have another device to connect to?")
+        Text("Connect your phone or tablet")
             .font(.headline)
         Text(
-            "Pair with your Android phone or tablet now, or skip and pair later from the " +
-            "menu bar."
+            "Connect both devices to the same network. Scan a QR code or enter a pairing code to get started."
         )
         .foregroundStyle(.secondary)
 
         HStack {
-            Button("Pair a Device…", action: onPairNewDevice)
-            Button("Skip for now") { step = .permissions }
             Spacer()
-            Button("Continue") { step = .permissions }
+            Button("Pair Later") { step = .permissions }
+            Button("Pair Device…", action: onPairNewDevice)
                 .keyboardShortcut(.defaultAction)
         }
     }
 
     @ViewBuilder
     private var permissionsStep: some View {
-        Text("A couple of permissions")
+        Text("Permissions & Sync")
             .font(.headline)
         Text(
-            "Each of these unlocks one feature. Bluetooth is requested automatically the " +
-            "first time it's needed; the others are a click away below."
+            "Choose which features to use. You can change access later in Permissions."
         )
         .foregroundStyle(.secondary)
 
@@ -93,18 +80,15 @@ struct OnboardingView: View {
             title: "Bluetooth",
             status: bluetoothStatusText,
             isGood: CBManager.authorization == .allowedAlways,
-            detail: "Detects nearby trusted devices (e.g. for Lock-on-Leave). macOS will " +
-                "prompt for this automatically the first time Mando scans — if you " +
-                "missed it, allow Bluetooth for Mando in System Settings → Privacy & " +
-                "Security → Bluetooth."
+            detail: "Detect nearby devices for Instant Hotspot and Lock on Leave."
         )
 
         permissionRow(
             title: "Notifications",
-            status: notificationStatusText,
-            isGood: notificationStatus == .authorized,
+            status: droppy.hasClients ? "Handled by Droppy" : notificationStatusText,
+            isGood: droppy.hasClients || notificationStatus == .authorized,
             detail: "Lets Mando show status alerts.",
-            action: notificationStatus == .denied ? onOpenNotificationSettings : nil,
+            action: !droppy.hasClients && notificationStatus == .denied ? onOpenNotificationSettings : nil,
             actionLabel: "Open Notification Settings…"
         )
 
@@ -112,8 +96,7 @@ struct OnboardingView: View {
             title: "Do Not Disturb sync (optional)",
             status: nil,
             isGood: false,
-            detail: "macOS has no API for reading Focus state directly — this is a " +
-                "one-time Shortcuts setup, a few minutes, fully optional.",
+            detail: "Use Shortcuts to keep Focus in sync with your phone.",
             action: onOpenDNDSetup,
             actionLabel: "Set Up DND Sync…"
         )
@@ -130,8 +113,7 @@ struct OnboardingView: View {
         Text("You're all set")
             .font(.headline)
         Text(
-            "You can re-run this setup anytime from the menu bar if you grant permissions " +
-            "later or get a new device."
+            "Choose a device in the sidebar to get started. Closing the window keeps Mando running in the menu bar."
         )
         .foregroundStyle(.secondary)
         HStack {

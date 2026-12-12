@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="116" height="129" viewBox="0 0 116 129">
+  <defs>
+    <linearGradient id="metal">
+      <stop stop-color="#777d7b"/><stop offset=".08" stop-color="#c2c7c4"/>
+      <stop offset=".22" stop-color="#5b6467"/><stop offset=".67" stop-color="#ced3d4"/>
+      <stop offset=".94" stop-color="#677070"/><stop offset="1" stop-color="#d8dbdc"/>
+    </linearGradient>
+    <linearGradient id="back" x2=".8" y2="1">
+      <stop stop-color="#51585b"/><stop offset="1" stop-color="#181a1c"/>
+    </linearGradient>
+    <linearGradient id="mint" x2=".7" y2="1">
+      <stop stop-color="#eff8f3"/><stop offset=".4" stop-color="#91e8c5"/><stop offset="1" stop-color="#276353"/>
+    </linearGradient>
+    <linearGradient id="wave" x1="1" y1="0" x2=".3" y2="1">
+      <stop stop-color="#20312e"/><stop offset=".45" stop-color="#12604a"/><stop offset=".95" stop-color="#91e8c5"/>
+    </linearGradient>
+    <clipPath id="screen"><rect x="51" y="12" width="54" height="109" rx="11"/></clipPath>
+  </defs>
+  <rect x="5" y="3" width="59" height="116" rx="13" fill="url(#back)" stroke="url(#metal)" stroke-width="2"/>
+  <rect x="8" y="15" width="53" height="18" rx="9" fill="url(#metal)"/>
+  <rect x="10" y="16" width="49" height="15.4" rx="8" fill="#777e7e"/>
+  <rect x="11.5" y="17.4" width="35" height="13" rx="6.5" fill="#080c12"/>
+  <g fill="#090f18" stroke="#273040" stroke-width="1.6">
+    <circle cx="18" cy="24" r="4"/><circle cx="29" cy="24" r="4"/><circle cx="40" cy="24" r="4"/>
+  </g>
+  <g fill="#536079">
+    <circle cx="17" cy="23" r="1.2"/><circle cx="28" cy="23" r="1.2"/><circle cx="39" cy="23" r="1.2"/>
+  </g>
+  <rect x="47.5" y="8.5" width="61" height="116" rx="14" fill="#0a0d0d" stroke="url(#metal)" stroke-width="2"/>
+  <g clip-path="url(#screen)">
+    <path d="M50 10h56v113H50z" fill="url(#mint)"/>
+    <path d="M27 100Q143 7 112 8Q125 88 70 121H50Z" fill="url(#wave)"/>
+    <path d="M49 120Q56 48 136 58Q97 65 94 121Z" fill="url(#mint)"/>
+    <path d="M43 140Q81 56 136 71L129 130Z" fill="url(#wave)"/>
+    <path d="M57 140Q112 71 126 89L119 129Z" fill="url(#mint)"/>
+  </g>
+  <circle cx="78" cy="16.3" r="1.9" fill="#091412"/>
+</svg>

@@ -10,6 +10,7 @@ struct ControlLayoutView: View {
     @ObservedObject var trustedDevices: TrustedDevicesStore
     @ObservedObject var transport: TransportManager
     @ObservedObject var battery: BatterySyncManager
+    @ObservedObject private var features = FeatureSettings.shared
     @ObservedObject private var coordinator = UniversalControlCoordinator.shared
 
     private struct Drag: Equatable {
@@ -41,8 +42,8 @@ struct ControlLayoutView: View {
     /// Why the Mac can't capture the mouse right now, if it can't — the layout can look fully "Ready" while
     /// the event tap is down, and then nothing happens at the edge.
     private var captureProblem: String? {
-        guard FeatureSettings.shared.isEnabled(.universalControl) else { return "Universal Control is turned off in Settings." }
-        if !coordinator.accessibilityGranted { return "Accessibility access is needed to capture the mouse and keyboard. Rebuilding the app resets it." }
+        guard features.isEnabled(.universalControl) else { return "Universal Control is turned off in Settings." }
+        if !coordinator.accessibilityGranted { return "Allow \(ControlEventTap.accessibilityName) to share your mouse and keyboard." }
         if !coordinator.inputMonitoringGranted { return "Input Monitoring access is needed to capture the keyboard." }
         if !coordinator.tapRunning { return "The input capture isn't running yet." }
         return nil
@@ -53,7 +54,10 @@ struct ControlLayoutView: View {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
             Text(text).font(.callout)
             Spacer()
-            Button("Open Settings") { ControlEventTap.openAccessibilitySettings() }
+            Button("Open Settings") {
+                if coordinator.accessibilityGranted { ControlEventTap.openInputMonitoringSettings() }
+                else { ControlEventTap.openAccessibilitySettings() }
+            }
         }
         .padding(10)
         .background(Color.yellow.opacity(0.15))
@@ -120,7 +124,7 @@ struct ControlLayoutView: View {
     private func deviceCard(_ d: TrustedDevice, rect: CGRect, transform t: Transform) -> some View {
         card(name: d.deviceName, symbol: d.deviceType.symbolName, rect: rect, transform: t,
              fill: Color.accentColor.opacity(0.18), connectivity: connectivity(d.deviceId),
-             battery: battery.batteryBySenderId[d.deviceId], highlighted: manager.activeDeviceId == d.deviceId,
+             battery: features.isEnabled(.battery) ? battery.batteryBySenderId[d.deviceId] : nil, highlighted: manager.activeDeviceId == d.deviceId,
              sessionState: manager.sessionStates[d.deviceId])
     }
 
@@ -164,7 +168,7 @@ struct ControlLayoutView: View {
         return GeometryReader { geo in
             HStack(spacing: 8) {
                 Image(systemName: d.deviceType.symbolName)
-                    .foregroundStyle(MenuBarView.color(for: connectivity(d.deviceId)))
+                    .foregroundStyle(connectivity(d.deviceId).color)
                 Text(d.deviceName).lineLimit(1)
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
@@ -219,7 +223,7 @@ struct ControlLayoutView: View {
     private var ghost: some View {
         if let drag, let d = device(drag.deviceId) {
             CardContent(name: d.deviceName, symbol: d.deviceType.symbolName, connectivity: connectivity(d.deviceId),
-                        battery: battery.batteryBySenderId[d.deviceId], highlighted: false, sessionState: nil,
+                        battery: features.isEnabled(.battery) ? battery.batteryBySenderId[d.deviceId] : nil, highlighted: false, sessionState: nil,
                         fill: Color.accentColor.opacity(0.3))
                 .frame(width: drag.size.width, height: drag.size.height)
                 .offset(x: drag.topLeft.x, y: drag.topLeft.y)
@@ -244,7 +248,7 @@ private struct CardContent: View {
                 .strokeBorder(highlighted ? Color.accentColor : Color.secondary.opacity(0.5), lineWidth: highlighted ? 3 : 1)
             VStack(spacing: 4) {
                 Image(systemName: symbol).font(.title3)
-                    .foregroundStyle(connectivity.map { MenuBarView.color(for: $0) } ?? .secondary)
+                    .foregroundStyle(connectivity?.color ?? .secondary)
                 Text(name).font(.caption.weight(.medium)).lineLimit(1)
                 if let battery {
                     Label("\(battery.level)%", systemImage: battery.isCharging ? "battery.100.bolt" : "battery.75")

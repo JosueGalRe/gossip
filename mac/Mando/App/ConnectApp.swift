@@ -9,28 +9,12 @@ import CryptoKit
 struct ConnectApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
-    @StateObject private var trustedDevicesStore = TrustedDevicesStore.shared
-    @StateObject private var transportManager: TransportManager
-    @StateObject private var pairingViewModel: PairingViewModel
-    @StateObject private var screenMirrorController: ScreenMirrorController
-    @StateObject private var mediaControlManager: MediaControlManager
-    @StateObject private var notificationMirrorManager: NotificationMirrorManager
+    private let workspace: MandoWorkspace
     private let dndSyncManager: DNDSyncManager
-    @StateObject private var clipboardSyncManager: ClipboardSyncManager
-    private let rosterGossipManager: RosterGossipManager
-    @StateObject private var bleProximityMonitor: BLEProximityMonitor
-    @StateObject private var hotspotStateManager: HotspotStateManager
-    @StateObject private var instantHotspot: InstantHotspot
     private let lockOnLeaveManager: LockOnLeaveManager
     /// Shares this Mac's BLE beacon key (a direct-only state slot) and stores peers'; held for its handlers.
     private let beaconKeyManager: BeaconKeyManager
     private let phoneInputManager: PhoneInputManager
-    private let messagesManager: MessagesManager
-    @StateObject private var ringManager: RingManager
-    @StateObject private var fileTransfer: FileTransferCoordinator
-    @StateObject private var batterySyncManager: BatterySyncManager
-    private let droppyBridge: DroppyBridge
-    private let showMirroring: () -> Void
 
     /// Holds the `connectionState` subscription that starts and stops clipboard watching and refreshes the notification
     /// authorization (see `init()`). Must live somewhere with the app's own lifetime, not a SwiftUI view's —
@@ -46,17 +30,6 @@ struct ConnectApp: App {
     private let debugHotspotClientBox = HotspotClientBox()
     private let fallbackDialSubscriptions = SubscriptionBox()
 
-    /// Same rationale as `SubscriptionBox` above: `OnboardingWindow`/`PairingWindow` are
-    /// local values with nothing else keeping them alive once `init()`/a button closure
-    /// returns, unlike `MenuBarView`'s `@State private var pairingWindow`, which only
-    /// exists once the menu-bar tray has actually been opened — exactly the timing bug
-    /// this class's other boxes were added to avoid (see `transport.start()`'s doc
-    /// comment). Held at `ConnectApp` scope instead so first-run onboarding (and pairing
-    /// launched from inside it) survives being shown before the tray is ever opened.
-    private final class WindowBox { var window: NSWindow? }
-    private let onboardingWindowBox = WindowBox()
-    private let onboardingPairingWindowBox = WindowBox()
-
     init() {
         // Must come before anything that binds a port, starts BLE or watches the pasteboard.
         SingleInstanceGuard.exitIfAnotherInstanceIsRunning()
@@ -64,20 +37,14 @@ struct ConnectApp: App {
             migrateGossipPreferences()
         }
         let transport = TransportManager()
-        _transportManager = StateObject(wrappedValue: transport)
         let screenMirror = ScreenMirrorController()
-        _screenMirrorController = StateObject(wrappedValue: screenMirror)
         let pairingViewModel = PairingViewModel(transportManager: transport)
-        _pairingViewModel = StateObject(wrappedValue: pairingViewModel)
         let mediaControl = MediaControlManager(transportManager: transport)
-        _mediaControlManager = StateObject(wrappedValue: mediaControl)
         let notificationMirror = NotificationMirrorManager(transportManager: transport)
-        _notificationMirrorManager = StateObject(wrappedValue: notificationMirror)
         UNUserNotificationCenter.current().delegate = notificationMirror
         dndSyncManager = DNDSyncManager(transportManager: transport)
         let clipboardSync = ClipboardSyncManager(transportManager: transport)
-        _clipboardSyncManager = StateObject(wrappedValue: clipboardSync)
-        rosterGossipManager = RosterGossipManager(transportManager: transport)
+        let roster = RosterGossipManager(transportManager: transport)
         beaconKeyManager = BeaconKeyManager(transportManager: transport)
         phoneInputManager = PhoneInputManager()
         phoneInputManager.register(on: transport.router)
@@ -87,34 +54,40 @@ struct ConnectApp: App {
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak transport] _ in
             if let transport { phoneInput.publishStatus(on: transport) }
         }
-        messagesManager = MessagesManager(transport: transport, devices: TrustedDevicesStore.shared)
+        let messagesManager = MessagesManager(transport: transport, devices: TrustedDevicesStore.shared)
         let bleMonitor = BLEProximityMonitor(trustedDevicesStore: TrustedDevicesStore.shared)
-        _bleProximityMonitor = StateObject(wrappedValue: bleMonitor)
         let hotspotStates = HotspotStateManager(transportManager: transport)
-        _hotspotStateManager = StateObject(wrappedValue: hotspotStates)
         let hotspot = InstantHotspot(states: hotspotStates, ble: bleMonitor)
-        _instantHotspot = StateObject(wrappedValue: hotspot)
         lockOnLeaveManager = LockOnLeaveManager(
             transportManager: transport,
             trustedDevicesStore: TrustedDevicesStore.shared,
             bleProximityMonitor: bleMonitor
         )
         let ring = RingManager(transportManager: transport)
-        _ringManager = StateObject(wrappedValue: ring)
         let fileTransfer = FileTransferCoordinator(transport: transport)
-        _fileTransfer = StateObject(wrappedValue: fileTransfer)
         let battery = BatterySyncManager(transportManager: transport)
-        _batterySyncManager = StateObject(wrappedValue: battery)
         battery.start()
-        UniversalControlCoordinator.shared.configure(transport: transport, trustedDevices: TrustedDevicesStore.shared, battery: battery)
-        droppyBridge = DroppyBridge(transport: transport, battery: battery, notifications: notificationMirror,
+        UniversalControlCoordinator.shared.configure(transport: transport)
+        let phoneFiles = PhoneFilesMounts(transport: transport)
+        let controls = PhoneControls(transport: transport)
+        let droppyBridge = DroppyBridge(transport: transport, battery: battery, notifications: notificationMirror,
                                     ring: ring, media: mediaControl, messages: messagesManager, screenMirror: screenMirror,
                                     hotspot: hotspot, clipboard: clipboardSync, proximity: bleMonitor, fileTransfer: fileTransfer,
-                                    phoneFiles: PhoneFilesMounts(transport: transport))
+                                    phoneFiles: phoneFiles, controls: controls)
+        workspace = MandoWorkspace(services: MacServices(
+            transport: transport, pairing: pairingViewModel, roster: roster, mirror: screenMirror,
+            messages: messagesManager, notifications: notificationMirror, media: mediaControl,
+            clipboard: clipboardSync, proximity: bleMonitor, hotspot: hotspot, battery: battery,
+            ring: ring, transfers: fileTransfer, phoneFiles: phoneFiles, controls: controls, droppy: droppyBridge
+        ))
+        appDelegate.workspace = workspace
+        fileTransfer.showingInbox = { [weak workspace] in
+            workspace?.destination == .files && workspace?.window?.isKeyWindow == true
+        }
         droppyBridge.start()
         // While the droplet is connected it shows notifications and battery alerts; Mando's own would be duplicates.
-        notificationMirror.suppressesLocalBanners = { [droppyBridge] in droppyBridge.hasClients }
-        battery.suppressesLowBatteryAlert = { [droppyBridge] in droppyBridge.hasClients }
+        notificationMirror.suppressesLocalBanners = { [weak droppyBridge] in droppyBridge?.hasClients == true }
+        battery.suppressesLowBatteryAlert = { [weak droppyBridge] in droppyBridge?.hasClients == true }
 
         // Must run unconditionally at process launch, not from the menu-bar
         // dropdown's `.onAppear` (the previous location): for a
@@ -126,73 +99,21 @@ struct ConnectApp: App {
         transport.start()
         notificationMirror.requestAuthorizationIfNeeded()
 
-        let mirroring = DeviceMirroringWindowBox()
-        showMirroring = {
-            mirroring.show {
-                DeviceMirroringView(
-                    trustedDevicesStore: TrustedDevicesStore.shared,
-                    transportManager: transport,
-                    screenMirrorController: screenMirror,
-                    batterySyncManager: battery,
-                    featureSettings: FeatureSettings.shared
-                )
-            }
-        }
-
-        // First-run onboarding (see `HANDOFF_ONBOARDING_AND_POLISH.md` Phase 2). Same
-        // "must not depend on the menu-bar tray ever being opened" reasoning as
-        // `transport.start()` above — shown unconditionally here, not from
-        // `MenuBarView.onAppear`, and held in `onboardingWindowBox` (see its doc
-        // comment) so nothing releases it before the user interacts with it.
-        if !OnboardingPreferences.isCompleted {
-            let onboarding = OnboardingWindow(
-                onPairNewDevice: { [pairingViewModel, onboardingPairingWindowBox] in
-                    pairingViewModel.startPairing()
-                    let window = PairingWindow(pairingViewModel: pairingViewModel)
-                    onboardingPairingWindowBox.window = window
-                    window.makeKeyAndOrderFront(nil)
-                    NSApp.activate(ignoringOtherApps: true)
-                },
-                onOpenDNDSetup: { [onboardingPairingWindowBox] in
-                    let window = DNDSetupWindow()
-                    onboardingPairingWindowBox.window = window
-                    window.makeKeyAndOrderFront(nil)
-                    NSApp.activate(ignoringOtherApps: true)
-                },
-                notificationAuthorizationStatus: { [notificationMirror] in
-                    notificationMirror.authorizationStatus
-                },
-                onOpenNotificationSettings: {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.notifications") {
-                        NSWorkspace.shared.open(url)
-                    }
-                }
-            )
-            onboardingWindowBox.window = onboarding
-            onboarding.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-        }
-
         // Same reasoning as `transport.start()` above, and the same bug: this was
         // previously wired from `MenuBarView`'s `.onAppear`, so `connect://` URLs
         // (from the Shortcuts "When Focus is turned on/off" automations) were
         // silently dropped by `AppDelegate.application(_:open:)`'s `onOpenURLs?(urls)`
         // no-op on `nil` until the user opened the menu bar tray at least once after
         // launch.
-        appDelegate.onOpenURLs = { [dndSyncManager, bleMonitor, debugHotspotClientBox, screenMirror, transport, showMirroring, messagesManager, pairingViewModel, onboardingPairingWindowBox] urls in
+        appDelegate.onOpenURLs = { [dndSyncManager, bleMonitor, debugHotspotClientBox, screenMirror, transport, weak workspace] urls in
             for url in urls {
                 guard url.scheme == "mando" || url.scheme == "connect" else { continue }
                 if url.host == "pair" {
-                    // `open connect://pair`: the pairing window without the menu bar icon, which a crowded menu bar hides.
-                    pairingViewModel.startPairing()
-                    let window = PairingWindow(pairingViewModel: pairingViewModel)
-                    onboardingPairingWindowBox.window = window
-                    window.makeKeyAndOrderFront(nil)
-                    NSApp.activate(ignoringOtherApps: true)
+                    workspace?.pair()
                 } else if url.host == "messages" {
-                    MessagesWindow.show(manager: messagesManager)
+                    workspace?.show(.messages)
                 } else if url.host == "mirror" {
-                    showMirroring()
+                    workspace?.show(.mirroring)
                 } else if isDebugHookURL(url) {
                     // Developer hooks (`open connect://debug-mirror` etc.). They exist only in Debug builds: in a
                     // shipped app any web page or app could open these URLs and start mirroring a phone's screen.
@@ -235,7 +156,7 @@ struct ConnectApp: App {
         // `reportInitialSyncState()` reconciling a pre-existing DND mismatch needs to fire
         // on *every* connect, including the very first one after a fresh launch — which is
         // exactly the case most likely to happen before the user has ever opened the tray.
-        let clipboard = clipboardSyncManager
+        let clipboard = clipboardSync
         subscriptions.cancellable = transport.$connectionState.sink { [clipboard, notificationMirror] state in
             if case .connected = state {
                 clipboard.start()
@@ -257,7 +178,7 @@ struct ConnectApp: App {
         // isn't already connected — not just the first one found while fully
         // idle. With a mesh, this Mac may already be connected to some
         // trusted devices while still needing to fallback-dial others.
-        let trustedDevices = trustedDevicesStore
+        let trustedDevices = TrustedDevicesStore.shared
         let tailnet = TailnetAddresses(transport: transport)
         fallbackDialSubscriptions.cancellable = Timer.publish(every: 15, on: .main, in: .common)
             .autoconnect()
@@ -277,28 +198,27 @@ struct ConnectApp: App {
 
     var body: some Scene {
         MenuBarExtra("Mando", image: .mando) {
-            MenuBarView(
-                transportManager: transportManager,
-                pairingViewModel: pairingViewModel,
-                trustedDevicesStore: trustedDevicesStore,
-                screenMirrorController: screenMirrorController,
-                mediaControlManager: mediaControlManager,
-                notificationMirrorManager: notificationMirrorManager,
-                droppyBridge: droppyBridge,
-                rosterGossipManager: rosterGossipManager,
-                bleProximityMonitor: bleProximityMonitor,
-                hotspotStateManager: hotspotStateManager,
-                instantHotspot: instantHotspot,
-                ringManager: ringManager,
-                fileTransfer: fileTransfer,
-                batterySyncManager: batterySyncManager,
-                featureSettings: FeatureSettings.shared,
-                clipboardSync: clipboardSyncManager,
-                messagesManager: messagesManager,
-                showMirroring: showMirroring
-            )
+            MenuBarView(workspace: workspace)
         }
-        .menuBarExtraStyle(.window)
+        .menuBarExtraStyle(.menu)
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { workspace.show(.general) }.keyboardShortcut(",")
+            }
+            CommandGroup(replacing: .newItem) {
+                Button("Open Mando") { workspace.show() }.keyboardShortcut("0")
+                Button("Pair Device…") { workspace.pair() }.keyboardShortcut("n", modifiers: [.command, .shift])
+            }
+            CommandMenu("Go") {
+                Button("Messages") { workspace.show(.messages) }.keyboardShortcut("1", modifiers: [.command, .option])
+                Button("Notifications") { workspace.show(.notifications) }.keyboardShortcut("2", modifiers: [.command, .option])
+                Button("Clipboard") { workspace.show(.clipboard) }.keyboardShortcut("3", modifiers: [.command, .option])
+                Button("Files & Transfers") { workspace.show(.files) }.keyboardShortcut("4", modifiers: [.command, .option])
+                Button("Android Apps") { workspace.show(.apps) }.keyboardShortcut("5", modifiers: [.command, .option])
+                Button("Screen Mirroring") { workspace.show(.mirroring) }.keyboardShortcut("6", modifiers: [.command, .option])
+                Button("Universal Control") { workspace.show(.control) }.keyboardShortcut("7", modifiers: [.command, .option])
+            }
+        }
     }
 }
 

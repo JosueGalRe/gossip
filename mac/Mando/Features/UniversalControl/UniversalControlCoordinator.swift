@@ -3,7 +3,6 @@ import GossipCoreKit
 import AppKit
 import Combine
 import CoreGraphics
-import SwiftUI
 
 /// App-lifetime glue for Universal Control: builds the manager, owns the event tap, keeps the permission
 /// status fresh, and restores the cursor whenever the Mac sleeps, locks or quits. Not tied to any view
@@ -21,15 +20,12 @@ final class UniversalControlCoordinator: ObservableObject {
     private var timer: Timer?
     private var observers: [NSObjectProtocol] = []
     private var cancellables = Set<AnyCancellable>()
-    private var layoutWindow: NSWindow?
 
     private init() {}
 
-    func configure(transport: TransportManager, trustedDevices: TrustedDevicesStore, battery: BatterySyncManager) {
+    func configure(transport: TransportManager) {
         guard manager == nil else { return }
         self.transport = transport
-        self.trustedDevices = trustedDevices
-        self.battery = battery
         let selfId = IdentityKeyStore.shared.deviceId
         let manager = UniversalControlManager(
             mesh: transport,
@@ -75,9 +71,6 @@ final class UniversalControlCoordinator: ObservableObject {
         refresh()
     }
 
-    private(set) var trustedDevices: TrustedDevicesStore?
-    private(set) var battery: BatterySyncManager?
-
     /// Re-reads permissions and starts/stops the event tap to match the feature toggle. Cheap; runs every 2 s.
     func refresh() {
         let ax = ControlEventTap.accessibilityGranted, im = ControlEventTap.inputMonitoringGranted
@@ -118,25 +111,4 @@ final class UniversalControlCoordinator: ObservableObject {
         transport.setState(slot: GossipCoreKit.displaySlot(), valueJSON: GossipCoreKit.displayPayloadWithDisplays(info: info, displays: rects))
     }
 
-    // MARK: Windows
-
-    func showLayoutWindow() {
-        guard let manager, let trustedDevices, let transport, let battery else { return }
-        if layoutWindow == nil {
-            let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 760, height: 560),
-                styleMask: [.titled, .closable, .resizable, .miniaturizable],
-                backing: .buffered, defer: false
-            )
-            window.title = "Arrange Devices"
-            window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: ControlLayoutView(
-                manager: manager, trustedDevices: trustedDevices, transport: transport, battery: battery
-            ))
-            window.center()
-            layoutWindow = window
-        }
-        layoutWindow?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-    }
 }

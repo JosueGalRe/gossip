@@ -80,13 +80,7 @@ struct NowPlayingState: Equatable {
 final class MediaControlManager: ObservableObject {
     @Published private(set) var nowPlayingByDevice: [String: NowPlayingState] = [:]
 
-    /// The user's explicit device selection, when more than one device is reporting a
-    /// session. `nil` (the common single-phone case, and the default before any
-    /// explicit pick) falls back to whichever device most recently reported.
-    @Published var selectedDeviceId: String?
-
-    /// Device ID of whichever entry in `nowPlayingByDevice` was most recently updated —
-    /// the default when `selectedDeviceId` is unset or no longer present.
+    /// Default for system playback commands and Droppy. Workspace commands name their device.
     private var mostRecentDeviceId: String?
 
     private weak var transportManager: TransportManager?
@@ -139,16 +133,13 @@ final class MediaControlManager: ObservableObject {
         Self.shownDevices(reported: Set(nowPlayingByDevice.keys), reachable: transportManager.map { $0.meshReachableDeviceIds.union($0.connectedDeviceIds).union($0.relayedDeviceIds) } ?? [])
     }
 
-    /// The now-playing state currently shown/controlled by the menu bar UI.
+    /// System controls follow the most recently updated reachable device.
     var nowPlaying: NowPlayingState? {
         guard let deviceId = effectiveSelectedDeviceId, shown.contains(deviceId) else { return nil }
         return nowPlayingByDevice[deviceId]
     }
 
     private var effectiveSelectedDeviceId: String? {
-        if let selectedDeviceId, shown.contains(selectedDeviceId) {
-            return selectedDeviceId
-        }
         if let mostRecentDeviceId, shown.contains(mostRecentDeviceId) { return mostRecentDeviceId }
         return shown.sorted().first
     }
@@ -180,8 +171,8 @@ final class MediaControlManager: ObservableObject {
 
     // MARK: - Sending commands
 
-    func sendCommand(_ action: MediaCommandAction, seekMs: Int? = nil) {
-        guard let transportManager, let deviceId = effectiveSelectedDeviceId else { return }
+    func sendCommand(_ action: MediaCommandAction, seekMs: Int? = nil, to target: String? = nil) {
+        guard let transportManager, let deviceId = target ?? effectiveSelectedDeviceId else { return }
         let envelope = Envelope(
             type: MediaMessageType.command,
             senderId: identity.deviceId,
@@ -193,8 +184,8 @@ final class MediaControlManager: ObservableObject {
 
     /// One volume step of the phone's music stream, `up` or `down` (`media.volume` with a `direction`). A step is not
     /// idempotent, so it carries a `commandId` the phone acts on once.
-    func sendVolume(up: Bool) {
-        guard let transportManager, let deviceId = effectiveSelectedDeviceId else { return }
+    func sendVolume(up: Bool, to target: String? = nil) {
+        guard let transportManager, let deviceId = target ?? effectiveSelectedDeviceId else { return }
         let envelope = Envelope(
             type: MediaMessageType.volume,
             senderId: identity.deviceId,
@@ -205,8 +196,8 @@ final class MediaControlManager: ObservableObject {
     }
 
     /// Sets the phone's music volume to an absolute `level` (0-100). Absolute, so repeating it is harmless.
-    func sendVolume(_ level: Int) {
-        guard let transportManager, let deviceId = effectiveSelectedDeviceId else { return }
+    func sendVolume(_ level: Int, to target: String? = nil) {
+        guard let transportManager, let deviceId = target ?? effectiveSelectedDeviceId else { return }
         let envelope = Envelope(
             type: MediaMessageType.volume,
             senderId: identity.deviceId,
@@ -217,8 +208,8 @@ final class MediaControlManager: ObservableObject {
     }
 
     /// Shuffle and/or repeat on the selected phone's session. Settings, so repeating one is harmless.
-    func sendMode(shuffle: Bool?, repeatMode: String?) {
-        guard let transportManager, let deviceId = effectiveSelectedDeviceId else { return }
+    func sendMode(shuffle: Bool?, repeatMode: String?, to target: String? = nil) {
+        guard let transportManager, let deviceId = target ?? effectiveSelectedDeviceId else { return }
         var payload: [String: JSONValue] = [:]
         if let shuffle { payload["shuffle"] = .bool(shuffle) }
         if let repeatMode { payload["repeat"] = .string(repeatMode) }
@@ -228,8 +219,8 @@ final class MediaControlManager: ObservableObject {
     }
 
     /// Jumps the selected phone's session to one of its queue items.
-    func sendQueuePlay(_ queueId: String) {
-        guard let transportManager, let deviceId = effectiveSelectedDeviceId else { return }
+    func sendQueuePlay(_ queueId: String, to target: String? = nil) {
+        guard let transportManager, let deviceId = target ?? effectiveSelectedDeviceId else { return }
         try? transportManager.send(envelope: Envelope(type: MediaMessageType.queuePlay, senderId: identity.deviceId,
                                                       recipientId: deviceId, payload: .object(["queueId": .string(queueId)])))
     }
@@ -238,8 +229,4 @@ final class MediaControlManager: ObservableObject {
         .object(["level": .number(Double(min(100, max(0, level))))])
     }
 
-    func play() { sendCommand(.play) }
-    func pause() { sendCommand(.pause) }
-    func next() { sendCommand(.next) }
-    func previous() { sendCommand(.previous) }
 }

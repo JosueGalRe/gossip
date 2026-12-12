@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// The clipboard history window: search, click to copy back, pin, delete, clear, and the on/off toggle.
+/// Clipboard history stays on this Mac even when sync is disabled.
 struct ClipboardHistoryView: View {
     @ObservedObject var store: ClipboardHistoryStore
     var onCopy: (ClipboardHistoryEntry) -> Void
@@ -9,13 +9,15 @@ struct ClipboardHistoryView: View {
     @State private var confirmClear = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             Toggle("Keep clipboard history on this Mac", isOn: Binding(get: { store.isEnabled }, set: { store.isEnabled = $0 }))
+                .toggleStyle(.switch)
             Text("Stored only on this Mac, never sent to other devices or the relay. Passwords from password managers are skipped.")
                 .font(.caption).foregroundStyle(.secondary)
             if store.isEnabled {
-                TextField("Search", text: $query).textFieldStyle(.roundedBorder)
-                List(store.filtered(query)) { entry in
+                TextField("Search clipboard", text: $query).textFieldStyle(.roundedBorder)
+                let entries = store.filtered(query)
+                List(entries) { entry in
                     HStack {
                         Button { onCopy(entry) } label: {
                             VStack(alignment: .leading, spacing: 2) {
@@ -36,6 +38,11 @@ struct ClipboardHistoryView: View {
                             .buttonStyle(.borderless).help("Delete")
                     }
                 }
+                .overlay {
+                    if entries.isEmpty {
+                        ContentUnavailableView(query.isEmpty ? "No Clipboard History" : "No Results", systemImage: "list.clipboard")
+                    }
+                }
                 HStack {
                     Text("\(store.entries.count) items").font(.caption).foregroundStyle(.secondary)
                     Spacer()
@@ -45,28 +52,10 @@ struct ClipboardHistoryView: View {
                 Spacer()
             }
         }
-        .padding(12)
+        .padding(24)
         .frame(minWidth: 380, minHeight: 360)
         .confirmationDialog("Delete all clipboard history, including pinned items?", isPresented: $confirmClear) {
             Button("Clear All", role: .destructive) { store.clear() }
         }
-    }
-}
-
-final class ClipboardHistoryWindow: NSWindow {
-    private static var shared: ClipboardHistoryWindow?
-
-    static func show(onCopy: @escaping (ClipboardHistoryEntry) -> Void) {
-        if shared == nil {
-            let w = ClipboardHistoryWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 480),
-                                           styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-            w.title = "Clipboard History"
-            w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: ClipboardHistoryView(store: .shared, onCopy: onCopy))
-            w.center()
-            shared = w
-        }
-        shared?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
     }
 }

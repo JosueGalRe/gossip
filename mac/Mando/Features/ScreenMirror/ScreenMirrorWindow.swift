@@ -323,5 +323,6 @@ final class ScreenMirrorWindow: NSWindow, NSWindowDelegate {
         let handler = onClose
         onClose = nil
         handler?()
+        MandoWorkspace.hideDockIfIdle(closing: self)
     }
 }

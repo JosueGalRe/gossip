@@ -65,6 +65,7 @@ final class ScreenMirrorController: ObservableObject {
 
     /// Asks `deviceId` for the apps it can open as windows, with their icons. A pure query: asking again just gets a fresh answer.
     func requestApps(deviceId: String, transport: TransportManager) {
+        guard FeatureSettings.shared.isEnabled(.screenMirroring) else { return }
         registerRouterIfNeeded(transport)
         let envelope = Envelope(
             type: "screen.apps_request", senderId: IdentityKeyStore.shared.deviceId,
@@ -377,6 +378,7 @@ final class ScreenMirrorController: ObservableObject {
                     }
                     s.retryTimer?.invalidate(); s.retryTimer = nil
                     if !s.isApp { self.state = .mirroring }
+                    NSApp.setActivationPolicy(.regular)
                     NSApp.activate(ignoringOtherApps: true)
                     window.makeKeyAndOrderFront(nil)
                 }

@@ -4,6 +4,40 @@ import XCTest
 import GossipCoreKit
 
 final class NotificationMirrorManagerTests: XCTestCase {
+    @MainActor
+    func testInboxKeepsPostsByDeviceWithoutLocalBanners() async throws {
+        let transport = TransportManager()
+        let suite = "inbox-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        transport.featureSettings = FeatureSettings(defaults: defaults)
+        let manager = NotificationMirrorManager(transportManager: transport)
+        manager.suppressesLocalBanners = { true }
+        let posts = expectation(description: "Both phones posted")
+        posts.expectedFulfillmentCount = 2
+        manager.onPosted = { _, _ in posts.fulfill() }
+        for phone in ["a", "b"] {
+            transport.router.route(Mando.Envelope(type: "notification.posted", senderId: phone, payload: .object([
+                "id": .string("42"), "appPackage": .string("chat"), "appName": .string("Chat"),
+                "title": .string("Hello"), "body": .string(phone), "hasReplyAction": .bool(true), "timestamp": .number(1)
+            ])))
+        }
+        await fulfillment(of: [posts], timeout: 2)
+        let removed = expectation(description: "One phone removed the post")
+        manager.onRemoved = { device, id in
+            XCTAssertEqual(device, "a")
+            XCTAssertEqual(id, "42")
+            removed.fulfill()
+        }
+        transport.router.route(Mando.Envelope(type: "notification.removed", senderId: "a", payload: .object(["id": .string("42")])))
+        await fulfillment(of: [removed], timeout: 2)
+        XCTAssertNil(manager.active["a"]?["42"])
+        XCTAssertEqual(manager.active["b"]?["42"]?.body, "b")
+        manager.onRemoved = nil
+        transport.featureSettings.setEnabled(.notifications, false)
+        XCTAssertTrue(manager.active.isEmpty)
+    }
+
     func testOnlyStructuredRoutesOpenNativeChats() throws {
         let manager = makeManager()
         func url(_ app: String, _ route: String) throws -> String? {

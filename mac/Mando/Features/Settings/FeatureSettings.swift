@@ -1,7 +1,7 @@
 import Foundation
 import Combine
 
-/// A feature the user can turn off on *this* device (Settings window). Every feature is on by
+/// A feature the user can turn off on *this* device. Every feature is on by
 /// default. Turning one off makes this device stop taking part in it entirely: outgoing messages
 /// for it are never sent and incoming ones are dropped (see `isMessageAllowed`), plus local
 /// triggers that don't go through messages (e.g. Lock-on-Leave's BLE trigger) are skipped.
@@ -43,7 +43,7 @@ enum Feature: String, CaseIterable, Identifiable {
         case .findDevice: return "Let paired devices make this Mac ring so you can find it, and ring theirs."
         case .battery: return "Share this Mac's battery level and get low-battery alerts for paired devices."
         case .universalControl: return "Push the pointer off a screen edge to use this Mac's mouse and keyboard on your tablets and phones."
-        case .phoneInput: return "Let a paired phone move the pointer, click, type, play and skip music, change the volume and lock this Mac. Needs Accessibility."
+        case .phoneInput: return "Let a paired phone move the pointer, click, type, play and skip music, change the volume and lock this Mac. Needs \(ControlEventTap.accessibilityName)."
         case .messages: return "Read and send your phone's text messages (SMS) from this Mac. Also needs the SMS permission on the phone."
         }
     }

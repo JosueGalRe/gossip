@@ -3,6 +3,7 @@ import XCTest
 @testable import Mando
 
 final class MessagesTests: XCTestCase {
+    @MainActor
     func testDroppyDoesNotChangeTheWindowRecipient() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -32,6 +33,12 @@ final class MessagesTests: XCTestCase {
         reply(droppy, thread: "2", body: "Duplicate")
         XCTAssertEqual(manager.messages.first?.body, "Window")
         XCTAssertEqual(manager.conversations[.droppy]?.messages.first?.body, "Island")
+        manager.open(.detached)
+        manager.openThread("phone|2", in: .detached)
+        XCTAssertEqual(manager.openThread?.address, "+15551")
+        manager.openThread(nil, in: .detached)
+        XCTAssertEqual(manager.openThreadId, "phone|1")
+        manager.close(.detached)
         manager.close(.droppy)
         XCTAssertEqual(manager.openThread?.address, "+15551")
         XCTAssertTrue(manager.isOpen)
@@ -42,6 +49,10 @@ final class MessagesTests: XCTestCase {
         XCTAssertTrue(manager.isOpen)
         manager.close(.droppy)
         XCTAssertFalse(manager.isOpen)
+        store.revoke(deviceId: "phone")
+        XCTAssertTrue(manager.threads.isEmpty)
+        XCTAssertNil(manager.conversations[.droppy]?.threadId)
+        XCTAssertTrue(manager.conversations[.droppy]?.messages.isEmpty == true)
     }
 
     func testDecodesThreadsAndSkipsMalformed() {

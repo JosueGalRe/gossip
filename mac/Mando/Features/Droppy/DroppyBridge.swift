@@ -4,30 +4,6 @@ import Darwin
 import GossipCoreKit
 import Security
 
-struct LastPhoneLocation: Codable {
-    let latitudeE6: Int
-    let longitudeE6: Int
-    let accuracy: Int
-    let timestamp: Int64
-
-    func canReplace(_ previous: SavedPhoneLocation?, now: Date = Date()) -> Bool {
-        (-90_000_000...90_000_000).contains(latitudeE6) && (-180_000_000...180_000_000).contains(longitudeE6)
-            && (1...100_000).contains(accuracy) && timestamp > (previous?.timestamp ?? 0)
-            && Double(timestamp) <= (now.timeIntervalSince1970 + 60) * 1000
-    }
-}
-
-struct SavedPhoneLocation: Codable {
-    // Forget removes the coordinates but a reconnect must not restore the same cached fix.
-    let timestamp: Int64
-    var fix: LastPhoneLocation?
-
-    init(_ fix: LastPhoneLocation) {
-        self.timestamp = fix.timestamp
-        self.fix = fix
-    }
-}
-
 /// Local API for the Droppy droplet: newline-delimited JSON over a `0600` Unix socket in Gossip's Application Support
 /// folder. Only a client signed by Droppy's team may connect, checked by audit token, because the socket carries
 /// notification content and messages and lets the client act on the phone.
@@ -94,7 +70,7 @@ final class DroppyBridge: ObservableObject {
         }
     }
 
-    /// Opens a `connect://` URL in this process (pairing, mirroring and Messages windows). Set by `ConnectApp`.
+    /// Opens pairing, mirroring or Messages in the workspace.
     var openURLs: (([URL]) -> Void)?
 
     private weak var transport: TransportManager?
@@ -108,11 +84,7 @@ final class DroppyBridge: ObservableObject {
     private let clipboard: ClipboardSyncManager
     private let proximity: BLEProximityMonitor
     private let trusted: TrustedDevicesStore
-    private static let locationKey = "find.lastPhoneLocations"
-    private var locations: [String: SavedPhoneLocation] = UserDefaults.standard.data(forKey: locationKey)
-        .flatMap { try? JSONDecoder().decode([String: SavedPhoneLocation].self, from: $0) } ?? [:] {
-        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(locations), forKey: Self.locationKey) }
-    }
+    private let controls: PhoneControls
     private let fileTransfer: FileTransferCoordinator
     private let phoneFiles: PhoneFilesMounts
     /// When each transfer last went out to clients, and in what state, so progress is sent a few times a second.
@@ -129,8 +101,7 @@ final class DroppyBridge: ObservableObject {
     // Redact the initial replay until the first sharing check finishes.
     private var sharing = true
     private var cancellables = Set<AnyCancellable>()
-    /// Notifications each phone is still showing, by device id then Android id.
-    private var active: [String: [String: NotificationPostedPayload]] = [:]
+    private var active: [String: [String: NotificationPostedPayload]] { notifications.active }
     /// What each device last reported as now playing, and the artwork already sent for it.
     private var nowPlaying: [String: NowPlayingState] = [:]
     private var sentArtwork: [String: Data] = [:]
@@ -138,10 +109,6 @@ final class DroppyBridge: ObservableObject {
     private var messagesOpen: Bool { clients.values.contains(where: \.messagesOpen) }
     /// The phone whose app list the client is looking at (the droplet's settings), `nil` when none is.
     private var appsDeviceId: String?
-    /// Each peer's Do Not Disturb, from its `dnd.state` slot.
-    private var dnd: [String: Bool] = [:]
-    /// How each phone is online (`transport`, signal `level`), from this fork's `network.state` slot.
-    private var network: [String: [String: Any]] = [:]
 
     /// Read from the transport's queue by `NotificationMirrorManager`, so it is kept apart from `clients`.
     private let clientCountLock = NSLock()
@@ -151,7 +118,8 @@ final class DroppyBridge: ObservableObject {
     init(transport: TransportManager, battery: BatterySyncManager, notifications: NotificationMirrorManager,
          ring: RingManager, media: MediaControlManager, messages: MessagesManager, screenMirror: ScreenMirrorController,
          hotspot: InstantHotspot, clipboard: ClipboardSyncManager, proximity: BLEProximityMonitor,
-         fileTransfer: FileTransferCoordinator, phoneFiles: PhoneFilesMounts, trusted: TrustedDevicesStore = .shared) {
+         fileTransfer: FileTransferCoordinator, phoneFiles: PhoneFilesMounts, controls: PhoneControls, trusted: TrustedDevicesStore = .shared) {
+        self.controls = controls
         self.fileTransfer = fileTransfer
         self.phoneFiles = phoneFiles
         self.transport = transport
@@ -173,63 +141,22 @@ final class DroppyBridge: ObservableObject {
         guard listenFD < 0, let transport else { return }
         guard openListener() else { return }
 
-        transport.router.register(prefix: "device.location") { [weak self] envelope in
-            guard envelope.type == "device.location", !envelope.broadcast,
-                  envelope.recipientId == IdentityKeyStore.shared.deviceId else { return }
-            DispatchQueue.main.async {
-                guard let self, FeatureSettings.shared.isEnabled(.findDevice),
-                      self.trusted.devices.contains(where: { $0.deviceId == envelope.senderId && $0.deviceType == .androidPhone }),
-                      let fix = try? self.notifications.decode(LastPhoneLocation.self, from: envelope.payload),
-                      fix.canReplace(self.locations[envelope.senderId]) else { return }
-                self.locations[envelope.senderId] = SavedPhoneLocation(fix)
-                self.broadcastState()
-            }
-        }
-        Publishers.CombineLatest(trusted.$devices, FeatureSettings.shared.$version)
+        Publishers.Merge3(trusted.objectWillChange, FeatureSettings.shared.objectWillChange, controls.objectWillChange)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] devices, _ in
-                guard let self else { return }
-                let phones = Set(devices.filter { $0.deviceType == .androidPhone }.map(\.deviceId))
-                for id in locations.keys where !phones.contains(id) || !FeatureSettings.shared.isEnabled(.findDevice) {
-                    locations[id] = nil
-                }
-                broadcastState()
-            }.store(in: &cancellables)
-        transport.router.register(prefix: "notification.posted") { [weak self] envelope in
-            DispatchQueue.main.async { self?.handlePosted(envelope) }
+            .sink { [weak self] in self?.broadcastState() }.store(in: &cancellables)
+        notifications.onPosted = { [weak self] device, posted in
+            guard let self else { return }
+            broadcast(postedMessage(deviceId: device, posted))
         }
-        transport.router.register(prefix: "notification.removed") { [weak self] envelope in
-            DispatchQueue.main.async { self?.handleRemoved(envelope) }
+        notifications.onRemoved = { [weak self] device, id in
+            self?.broadcast(["type": "notification.removed", "deviceId": device, "id": id])
         }
-        transport.router.register(prefix: "notification.reply_result") { [weak self] envelope in
-            guard envelope.type == "notification.reply_result",
-                  let id = envelope.payload["attemptId"]?.stringValue, UUID(uuidString: id) != nil,
-                  let ok = envelope.payload["ok"]?.boolValue else { return }
-            DispatchQueue.main.async { self?.sendResult(id, deviceId: envelope.senderId, ok: ok) }
-        }
+        notifications.replyResults.sink { [weak self] result in
+            self?.sendResult(result.attempt, deviceId: result.device, ok: result.ok)
+        }.store(in: &cancellables)
         messages.sendResults.sink { [weak self] result in
             self?.sendResult(result.attempt, deviceId: result.phoneId, ok: result.ok)
         }.store(in: &cancellables)
-        transport.addOnStateChanged { [weak self] change in
-            guard let self else { return }
-            if change.slot == "notification.active" {
-                handleActive(deviceId: change.deviceId, valueJSON: change.valueJSON)
-            } else if change.slot == GossipCoreKit.dndSlot() {
-                let value = change.valueJSON.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
-                dnd[change.deviceId] = value?["enabled"] as? Bool
-                broadcastState()
-            } else if change.slot == "network.state" {
-                let value = change.valueJSON.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
-                if let transport = value?["transport"] as? String, ["wifi", "cellular", "ethernet", "none"].contains(transport) {
-                    var entry: [String: Any] = ["transport": transport]
-                    if let level = value?["level"] as? Int, (0...4).contains(level) { entry["level"] = level }
-                    network[change.deviceId] = entry
-                } else {
-                    network[change.deviceId] = nil
-                }
-                broadcastState()
-            }
-        }
         clipboard.onRemoteCopy = { [weak self] deviceId, text, png in
             DispatchQueue.main.async { self?.broadcastClipboard(from: deviceId, text: text, png: png) }
         }
@@ -452,7 +379,7 @@ final class DroppyBridge: ObservableObject {
         let now = Date()
         if let last = transferSent[info.transferId], last.state == info.state, now.timeIntervalSince(last.at) < 0.25 { return }
         transferSent[info.transferId] = (info.state, now)
-        if ["done", "failed", "rejected", "cancelled"].contains(info.state) { transferSent[info.transferId] = nil }
+        if info.finished { transferSent[info.transferId] = nil }
         var message: [String: Any] = ["type": "file.transfer", "transferId": info.transferId, "deviceId": info.peerId,
                                       "name": info.name, "size": info.size, "outgoing": info.outgoing,
                                       "state": info.state, "bytes": info.bytes]
@@ -527,14 +454,10 @@ final class DroppyBridge: ObservableObject {
             updateSharingObserver()
         case "conversation.open":
             guard let device = string("deviceId", 200), isTrusted(device), let id = string("id", 1000),
-                  let current = active[device]?[id], current.timestamp == object["postedAt"] as? Int64,
-                  let chat = current.chatDestination,
-                  let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: chat.bundle) else {
+                  let timestamp = object["postedAt"] as? Int64,
+                  notifications.openChat(id: id, postedAt: timestamp, from: device) else {
                 send(["type": "error", "message": "This chat is no longer available."], to: client)
                 return
-            }
-            NSWorkspace.shared.open([chat.url], withApplicationAt: app, configuration: .init()) { _, error in
-                if error != nil { DispatchQueue.main.async { NSWorkspace.shared.open(app) } }
             }
         case "reply":
             guard let deviceId = string("deviceId", 200), isTrusted(deviceId), let id = string("id", 1000),
@@ -554,8 +477,7 @@ final class DroppyBridge: ObservableObject {
             notifications.sendAction(id: id, index: index, to: deviceId)
         case "location.clear":
             guard let id = string("deviceId", 200), isTrusted(id) else { return }
-            locations[id]?.fix = nil
-            broadcastState()
+            controls.clearLocation(id)
         case "ring":
             guard let deviceId = string("deviceId", 200), isTrusted(deviceId) else { return }
             ring.toggleRing(deviceId)
@@ -585,9 +507,7 @@ final class DroppyBridge: ObservableObject {
             // Hidden on the phone for a while; Android posts it again afterwards, and it is mirrored again.
             guard let deviceId = string("deviceId", 200), isTrusted(deviceId), let id = string("id", 1000),
                   let minutes = object["minutes"] as? Int, (1...1440).contains(minutes) else { return }
-            try? transport?.send(envelope: Envelope(type: "notification.snooze", senderId: IdentityKeyStore.shared.deviceId,
-                                                    recipientId: deviceId,
-                                                    payload: .object(["id": .string(id), "durationMs": .number(Double(minutes * 60_000))])))
+            notifications.snooze(id: id, minutes: minutes, on: deviceId)
         case "messages.open":
             client.messagesOpen = true
             messages.open(.droppy)
@@ -608,17 +528,13 @@ final class DroppyBridge: ObservableObject {
         case "lockOnLeave":
             // The phone arms Lock on Leave for the computers it lists, so the switch is a request to the phone.
             guard let deviceId = string("deviceId", 200), isTrusted(deviceId), let enabled = object["enabled"] as? Bool else { return }
-            try? transport?.send(envelope: Envelope(type: "lock_on_leave.set", senderId: IdentityKeyStore.shared.deviceId,
-                                                    recipientId: deviceId, payload: .object(["enabled": .bool(enabled)])))
+            controls.send(.lockOnLeave(enabled), to: deviceId)
         case "url.open":
-            guard let deviceId = string("deviceId", 200), isTrusted(deviceId), let url = string("url", 2048),
-                  let scheme = URL(string: url)?.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return }
-            try? transport?.send(envelope: Envelope(type: "url.open", senderId: IdentityKeyStore.shared.deviceId,
-                                                    recipientId: deviceId, payload: .object(["url": .string(url)])))
+            guard let deviceId = string("deviceId", 200), let url = string("url", 2048) else { return }
+            controls.send(.open(url), to: deviceId)
         case "phone.dial":
-            guard let deviceId = string("deviceId", 200), isTrusted(deviceId), let number = string("number", 64) else { return }
-            try? transport?.send(envelope: Envelope(type: "phone.dial", senderId: IdentityKeyStore.shared.deviceId,
-                                                    recipientId: deviceId, payload: .object(["number": .string(number)])))
+            guard let deviceId = string("deviceId", 200), let number = string("number", 64) else { return }
+            controls.send(.call(number), to: deviceId)
         case "file.send":
             guard let deviceId = string("deviceId", 200), let device = trusted.devices.first(where: { $0.deviceId == deviceId }),
                   let paths = object["paths"] as? [String], (1...20).contains(paths.count) else { return }
@@ -684,8 +600,7 @@ final class DroppyBridge: ObservableObject {
             if wasOpen { NSApp.activate(ignoringOtherApps: true) }
         case "dnd":
             guard let deviceId = string("deviceId", 200), isTrusted(deviceId), let enabled = object["enabled"] as? Bool else { return }
-            try? transport?.send(envelope: Envelope(type: "dnd.set", senderId: IdentityKeyStore.shared.deviceId,
-                                                    recipientId: deviceId, payload: .object(["enabled": .bool(enabled)])))
+            controls.send(.dnd(enabled), to: deviceId)
         case "hotspot":
             guard let deviceId = string("deviceId", 200), isTrusted(deviceId), let enabled = object["enabled"] as? Bool else { return }
             hotspot.request(deviceId, enable: enabled) { [weak self] ok in
@@ -711,32 +626,6 @@ final class DroppyBridge: ObservableObject {
     }
 
     // MARK: - Notifications
-
-    private func handlePosted(_ envelope: Envelope) {
-        guard let posted = try? notifications.decode(NotificationPostedPayload.self, from: envelope.payload) else { return }
-        active[envelope.senderId, default: [:]][posted.id] = posted
-        broadcast(postedMessage(deviceId: envelope.senderId, posted))
-    }
-
-    private func handleRemoved(_ envelope: Envelope) {
-        guard let removed = try? notifications.decode(NotificationRemovedPayload.self, from: envelope.payload) else { return }
-        forget(deviceId: envelope.senderId, id: removed.id)
-    }
-
-    /// The phone's list of what it still shows; anything else was a lost `notification.removed`.
-    private func handleActive(deviceId: String, valueJSON: String?) {
-        let ids = valueJSON
-            .flatMap { try? JSONDecoder().decode(NotificationSyncPayload.self, from: Data($0.utf8)) }?.ids ?? []
-        let live = Set(ids)
-        for id in (active[deviceId] ?? [:]).keys where !live.contains(id) {
-            forget(deviceId: deviceId, id: id)
-        }
-    }
-
-    private func forget(deviceId: String, id: String) {
-        guard active[deviceId]?.removeValue(forKey: id) != nil else { return }
-        broadcast(["type": "notification.removed", "deviceId": deviceId, "id": id])
-    }
 
     private func postedMessage(deviceId: String, _ posted: NotificationPostedPayload) -> [String: Any] {
         var message: [String: Any] = [
@@ -966,20 +855,24 @@ final class DroppyBridge: ObservableObject {
                 "online": online.contains(device.deviceId) || relayed.contains(device.deviceId),
                 "relayed": relayed.contains(device.deviceId),
             ]
-            if let state = battery.batteryBySenderId[device.deviceId] {
+            if FeatureSettings.shared.isEnabled(.battery), let state = battery.batteryBySenderId[device.deviceId] {
                 entry["battery"] = ["level": state.level, "charging": state.isCharging]
             }
-            if let enabled = dnd[device.deviceId] { entry["dnd"] = enabled }
+            if FeatureSettings.shared.isEnabled(.dnd), let enabled = controls.dnd[device.deviceId] { entry["dnd"] = enabled }
             if device.deviceType == .androidPhone {
                 entry["near"] = proximity.nearbyDeviceIds.contains(device.deviceId)
-                if FeatureSettings.shared.isEnabled(.findDevice), let fix = locations[device.deviceId]?.fix {
+                if FeatureSettings.shared.isEnabled(.findDevice), let fix = controls.locations[device.deviceId]?.fix {
                     entry["location"] = ["latitudeE6": fix.latitudeE6, "longitudeE6": fix.longitudeE6,
                                          "timestamp": fix.timestamp, "accuracy": fix.accuracy] as [String: Any]
                 }
                 // Absent while Lock on Leave is off on this Mac: the switch could do nothing then.
                 if FeatureSettings.shared.isEnabled(.lockOnLeave) { entry["lockOnLeave"] = device.lockOnLeaveEnabled }
             }
-            if let state = network[device.deviceId] { entry["network"] = state }
+            if let state = controls.network[device.deviceId] {
+                var network: [String: Any] = ["transport": state.transport]
+                if let level = state.signal { network["level"] = level }
+                entry["network"] = network
+            }
             if let state = hotspots[device.deviceId] {
                 var value: [String: Any] = ["enabled": state.enabled]
                 if let ssid = state.ssid { value["ssid"] = ssid }

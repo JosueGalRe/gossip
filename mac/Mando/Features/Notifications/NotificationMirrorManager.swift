@@ -3,6 +3,7 @@ import Foundation
 import UserNotifications
 import GossipCoreKit
 import ImageIO
+import Combine
 
 /// Mirrors Android notifications (`notification.posted` / `notification.removed`) onto
 /// this Mac as local `UserNotifications`, and — for notifications whose source supports
@@ -42,13 +43,13 @@ final class NotificationMirrorManager: NSObject, ObservableObject {
     private let book = NotificationMirrorBook()
     private var dismissPollTimer: Timer?
 
-    /// Drives the "notifications disabled" warning in `MenuBarView`. Mirroring degrades
-    /// silently otherwise: `UNUserNotificationCenter.add(_:)` (in `handlePosted`) succeeds
-    /// and calls back with no error even when the user has denied/turned off notification
-    /// permission for this app in System Settings — it just never shows anything. This
-    /// was the actual cause of a "notification mirroring doesn't work" report that had
-    /// nothing wrong with the transport or listener code on either platform.
+    private var inboxSubscription: AnyCancellable?
     @Published private(set) var authorizationStatus: UNAuthorizationStatus = .notDetermined
+    /// The inbox and Droppy share the phone's live notifications, independent of local banner permission.
+    @Published private(set) var active: [String: [String: NotificationPostedPayload]] = [:]
+    var onPosted: ((String, NotificationPostedPayload) -> Void)?
+    var onRemoved: ((String, String) -> Void)?
+    let replyResults = PassthroughSubject<(attempt: String, device: String, ok: Bool), Never>()
 
     /// Set by `ConnectApp`: true while the Droppy droplet is showing phone notifications, so they are not shown twice.
     /// Called on the transport's queue.
@@ -62,6 +63,16 @@ final class NotificationMirrorManager: NSObject, ObservableObject {
         registerHandlers()
         refreshAuthorizationStatus()
         startDismissPolling()
+        inboxSubscription = Publishers.CombineLatest(TrustedDevicesStore.shared.$devices, transportManager.featureSettings.$version)
+            .dropFirst()
+            .sink { [weak self] devices, _ in
+                guard let self else { return }
+                let enabled = self.transportManager?.featureSettings.isEnabled(.notifications) == true
+                for (device, posts) in active where !enabled || !devices.contains(where: { $0.id == device }) {
+                    active[device] = nil
+                    for id in posts.keys { onRemoved?(device, id) }
+                }
+            }
     }
 
     /// Re-queries the current authorization status. The user can flip this in System
@@ -107,6 +118,12 @@ final class NotificationMirrorManager: NSObject, ObservableObject {
         transportManager?.router.register(prefix: "notification.removed") { [weak self] envelope in
             self?.handleRemoved(envelope)
         }
+        transportManager?.router.register(prefix: "notification.reply_result") { [weak self] envelope in
+            guard envelope.type == "notification.reply_result",
+                  let id = envelope.payload["attemptId"]?.stringValue, UUID(uuidString: id) != nil,
+                  let ok = envelope.payload["ok"]?.boolValue else { return }
+            DispatchQueue.main.async { self?.replyResults.send((id, envelope.senderId, ok)) }
+        }
         // Which notifications each phone is still mirroring is a synchronised state slot (see `docs/plans/state-sync.md`):
         // the core keeps it correct across disconnects, so a removal that was lost is repaired here.
         transportManager?.addOnStateChanged { [weak self] change in
@@ -141,6 +158,12 @@ final class NotificationMirrorManager: NSObject, ObservableObject {
 
         let postedIdentifier = localIdentifier(for: posted.id, sourceDeviceId: envelope.senderId)
         if book.isStale(postedIdentifier, postedAt: posted.timestamp) { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !book.isStale(postedIdentifier, postedAt: posted.timestamp),
+                  (active[envelope.senderId]?[posted.id]?.timestamp ?? Int64.min) <= posted.timestamp else { return }
+            active[envelope.senderId, default: [:]][posted.id] = posted
+            onPosted?(envelope.senderId, posted)
+        }
         if suppressesLocalBanners() { return }
         // A live notification updates as it goes (a timer, a delivery): a banner per update would be noise.
         if posted.live != nil { return }
@@ -149,10 +172,6 @@ final class NotificationMirrorManager: NSObject, ObservableObject {
         content.title = String(posted.appName.prefix(80))
         content.subtitle = String(posted.title.prefix(200))
         content.body = String(posted.body.prefix(2000))
-        if let progress = Self.progressLine(posted.live) {
-            content.body = content.body.isEmpty ? progress : "\(content.body)\n\(progress)"
-            content.interruptionLevel = .passive // an update to a running progress shouldn't ping every time
-        }
         content.userInfo = ["androidNotificationId": posted.id, "sourceDeviceId": envelope.senderId]
         // A login code in the text gets a "Copy code" button. The code is found here, on the text this Mac already has;
         // it is never auto-pasted, and the notification shows it as usual.
@@ -185,11 +204,16 @@ final class NotificationMirrorManager: NSObject, ObservableObject {
                 trigger: nil
             )
             let post = {
-                self.notificationCenter.add(request) { [weak self] error in
+                self.notificationCenter.add(request) { error in
                     if let error {
                         gossipError("Gossip: failed to post mirrored notification: \(error)")
                     } else {
-                        self?.book.recordShown(request.identifier)
+                        // add() can succeed without permission. Never infer a phone dismissal from a hidden banner.
+                        DispatchQueue.main.async {
+                            guard self.authorizationStatus == .authorized || self.authorizationStatus == .provisional,
+                                  !self.book.isStale(postedIdentifier, postedAt: posted.timestamp) else { return }
+                            self.book.recordShown(request.identifier)
+                        }
                     }
                 }
             }
@@ -233,7 +257,7 @@ final class NotificationMirrorManager: NSObject, ObservableObject {
     static func progressLine(_ live: NotificationLive?) -> String? {
         guard let live, live.kind == "progress" else { return nil }
         if live.indeterminate == true || (live.max ?? 0) <= 0 { return "In progress…" }
-        let pct = min(100, max(0, (live.progress ?? 0) * 100 / (live.max ?? 1)))
+        let pct = Int(min(100, max(0, Double(live.progress ?? 0) * 100 / Double(live.max ?? 1))))
         return "Progress: \(pct)%"
     }
 
@@ -244,7 +268,13 @@ final class NotificationMirrorManager: NSObject, ObservableObject {
         }
         let identifier = localIdentifier(for: removed.id, sourceDeviceId: envelope.senderId)
         book.recordRemoval(identifier, at: envelope.ts)
+        DispatchQueue.main.async { [weak self] in self?.removeActive(envelope.senderId, id: removed.id) }
         notificationCenter.removeDeliveredNotifications(withIdentifiers: [identifier])
+    }
+
+    private func removeActive(_ device: String, id: String) {
+        guard active[device]?.removeValue(forKey: id) != nil else { return }
+        onRemoved?(device, id)
     }
 
     /// The `notification.active` slot of `sender`: the ids it is still mirroring (`nil` when cleared, which means none).
@@ -255,6 +285,12 @@ final class NotificationMirrorManager: NSObject, ObservableObject {
         let ids = valueJSON
             .flatMap { try? JSONDecoder().decode(NotificationSyncPayload.self, from: Data($0.utf8)) }?.ids ?? []
         let live = Set(ids.map { localIdentifier(for: $0, sourceDeviceId: sender) })
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            for id in (active[sender] ?? [:]).keys where !live.contains(localIdentifier(for: id, sourceDeviceId: sender)) {
+                removeActive(sender, id: id)
+            }
+        }
         let outcome = book.applySync(liveIdentifiers: live, owns: { [weak self] in self?.decodeLocalIdentifier($0)?.sourceDeviceId == sender })
         if !outcome.remove.isEmpty { notificationCenter.removeDeliveredNotifications(withIdentifiers: outcome.remove) }
         for identifier in outcome.redismiss {
@@ -280,7 +316,7 @@ final class NotificationMirrorManager: NSObject, ObservableObject {
     }
 
     private func pollForDismissedNotifications() {
-        guard !book.isEmpty else { return }
+        guard !book.isEmpty, authorizationStatus == .authorized || authorizationStatus == .provisional else { return }
         notificationCenter.getDeliveredNotifications { [weak self] delivered in
             guard let self else { return }
             let stillShowing = Set(delivered.map { $0.request.identifier })
@@ -371,6 +407,22 @@ final class NotificationMirrorManager: NSObject, ObservableObject {
         } catch {
             gossipError("Gossip: failed to send notification.action: \(error)")
         }
+    }
+
+    func snooze(id: String, minutes: Int, on device: String) {
+        guard (1...1440).contains(minutes) else { return }
+        try? transportManager?.send(envelope: Envelope(type: "notification.snooze", senderId: identity.deviceId,
+            recipientId: device, payload: .object(["id": .string(id), "durationMs": .number(Double(minutes * 60_000))])))
+    }
+
+    func openChat(id: String, postedAt: Int64, from device: String) -> Bool {
+        guard let current = active[device]?[id], current.timestamp == postedAt,
+              let chat = current.chatDestination,
+              let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: chat.bundle) else { return false }
+        NSWorkspace.shared.open([chat.url], withApplicationAt: app, configuration: .init()) { _, error in
+            if error != nil { DispatchQueue.main.async { NSWorkspace.shared.open(app) } }
+        }
+        return true
     }
 
     // MARK: - Outbound: notification.dismiss

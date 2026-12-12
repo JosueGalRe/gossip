@@ -1,8 +1,9 @@
 import AppKit
 import ServiceManagement
 
-/// Lifecycle hooks for the menu-bar app and its independent windows.
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    weak var workspace: MandoWorkspace?
+    private var openedURL = false
     /// Set by `ConnectApp` once its dependencies (in particular `DNDSyncManager`) exist,
     /// since app delegate creation (`@NSApplicationDelegateAdaptor`) and
     /// `ConnectApp.init()` are two separate initialization paths.
@@ -16,6 +17,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep, .automaticTerminationDisabled, .suddenTerminationDisabled],
                                                          reason: "Keeping paired devices connected")
         registerAsLoginItem()
+        let login = NSAppleEventManager.shared().currentAppleEvent?
+            .paramDescriptor(forKeyword: AEKeyword(keyAELaunchedAsLogInItem)) != nil
+        guard !ProductionBlobStore.isRunningUnderTest, !login, !openedURL else { return }
+        workspace?.show()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        workspace?.show()
+        return false
     }
 
     /// Opens at login, so paired devices (and the Droppy droplet) are connected without launching Mando by hand. Only the
@@ -37,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// with no `WindowGroup` scene, so there's no SwiftUI `onOpenURL` to receive these
     /// directly — this app-delegate hook is the standard AppKit equivalent.
     func application(_ application: NSApplication, open urls: [URL]) {
+        openedURL = true
         onOpenURLs?(urls)
     }
 }

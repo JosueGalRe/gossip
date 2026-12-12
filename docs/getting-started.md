@@ -38,11 +38,11 @@ For **Mando** on Android, [build this fork](../README.md#getting-the-fork) on bo
 
 ## 2. Install the Android app
 
-- download `Gossip-Android-universal.apk` from the same release on your phone or tablet
+- for this fork, copy `Mando.apk` or `Mando-debug.apk` from the [Android build](building-and-signing.md#build) to your phone or tablet. `Gossip-Android-universal.apk` from upstream installs Gossip instead.
 - install it
   - Android asks you to allow "install unknown apps" for the app you opened the file with (browser or file manager)
   - it is a side-loaded, self-signed build, not a Play Store app, so Android may warn about it
-- in this fork the Android app is **Mando**. Open it to connect a device, choose permissions and check hotspot compatibility. A same-key update keeps your pairings.
+- open **Mando** to connect a device, choose permissions and check hotspot compatibility. If you used `dev.vmd1.gossip` (including earlier Mando builds), pair again. The new package has its own permissions, settings and clipboard history.
 
 ### Android permissions
 
@@ -113,6 +113,6 @@ On the Mac, enable **Phone as trackpad & keyboard** in Gossip and grant Accessib
 
 - **update:** install the new release over the old one
   - the Mac app and the Android app both keep their data and pairings
-  - Android only accepts an update signed with the same key as the installed app; if a build from another source refuses to install, uninstall first
+  - Android updates Mando in place only with the same package (`io.github.josuegalre.mando`) and signing key
 - **uninstall Mac:** quit Gossip from the menu bar, then delete `Gossip.app` (this also removes the Gossip Mirroring app); its data lives in `~/Library/Application Support/Connect`
 - **uninstall Android:** remove the app as usual; also remove Mando from Shizuku's authorised apps if you want

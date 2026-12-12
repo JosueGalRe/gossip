@@ -18,7 +18,7 @@ import android.widget.TextView
  *  - `key action=DOWN code=KEYCODE_A meta=0x.. char=a`
  *  - `display w=.. h=.. rotation=..` on every layout (so rotation can be asserted)
  *
- * It never changes behavior; start it with `adb shell am start -n dev.vmd1.gossip/.debug.InputProbeActivity`.
+ * It never changes behavior; start it with `adb shell am start -n io.github.josuegalre.mando/dev.vmd1.gossip.debug.InputProbeActivity`.
  */
 class InputProbeActivity : Activity() {
     private lateinit var status: TextView

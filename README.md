@@ -57,11 +57,11 @@ xcodebuild -project Gossip.xcodeproj -scheme Gossip -configuration Release -dest
 
 ```bash
 cd android
-./gradlew assembleDebug                    # app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleDebug                    # app/build/outputs/apk/debug/Mando-debug.apk
 ```
 
 - Move `Gossip.app` to `/Applications`: the login item registers from there.
-- The fork keeps upstream's bundle and package IDs, so it replaces upstream's Gossip instead of sitting next to it. On Android, uninstall upstream's app first (it is signed with a different key) and pair again.
+- On Mac the fork replaces upstream's Gossip. On Android, Mando (`io.github.josuegalre.mando`) installs alongside Gossip and earlier builds of Mando (`dev.vmd1.gossip`). Pair and grant permissions again on the first launch. The old app keeps its data.
 - Run the fork on the Mac and on the phone. Mixing it with upstream builds isn't tested.
 - For the notch, install [Droppy](https://getdroppy.app) and then [the droplet](https://github.com/JosueGalRe/gossip-droplet#install).
 

@@ -18,6 +18,7 @@ Find your symptom, try the fixes in order. If nothing helps, see [Getting logs](
   - toggle Wi-Fi off and on on the Android device
 - **Devices are on different networks**
   - set a **Fallback IP** (for example a Tailscale address) in the Mac's device menu so Gossip dials it directly
+  - if you run both Android packages, only one can listen on port `7913`. Mando can advertise another port on the LAN, but a direct connection to the phone's fallback IP uses `7913`. Pause sync in the old app, then pause and resume Mando to reclaim the port.
 - **The icon is blue, not green**
   - blue means "reachable through another device only"; the features that need a direct link (Universal Control, screen mirroring) will not work until it turns green
   - move both devices onto the same network and wait a minute
@@ -73,7 +74,7 @@ Find your symptom, try the fixes in order. If nothing helps, see [Getting logs](
 ## Instant Hotspot
 
 - **Android 16 and newer:** [Shizuku](setup-shizuku.md) must be running and Mando allowed in it
-- **Android 10–15:** run `adb shell pm grant dev.vmd1.gossip android.permission.WRITE_SECURE_SETTINGS` once (see [Setting up Shizuku](setup-shizuku.md#instant-hotspot-without-shizuku-android-1015))
+- **Android 10–15:** run `adb shell pm grant io.github.josuegalre.mando android.permission.WRITE_SECURE_SETTINGS` once (see [Setting up Shizuku](setup-shizuku.md#instant-hotspot-without-shizuku-android-1015))
 - run **Test Hotspot Methods** (setup screen, or **Settings → Instant Hotspot** on the phone) to see which method works on your phone
 - the Mac needs **Location Services** allowed for Gossip so it can join the hotspot automatically
 

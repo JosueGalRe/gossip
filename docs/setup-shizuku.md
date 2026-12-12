@@ -87,7 +87,7 @@ adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh
 - with USB or wireless debugging on, run once:
 
 ```bash
-adb shell pm grant dev.vmd1.gossip android.permission.WRITE_SECURE_SETTINGS
+adb shell pm grant io.github.josuegalre.mando android.permission.WRITE_SECURE_SETTINGS
 ```
 
 - then use **Settings → Instant Hotspot** (or **Test Hotspot Methods** in setup) to see which method works on your phone

@@ -33,9 +33,11 @@ xcodebuild -project Gossip.xcodeproj -scheme Gossip -configuration Release -dest
 
 ```bash
 cd android
-./gradlew assembleDebug      # app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleDebug      # app/build/outputs/apk/debug/Mando-debug.apk
+./gradlew assembleRelease    # app/build/outputs/apk/release/Mando.apk (requires signing to install)
 ```
 
+  - Both variants use `io.github.josuegalre.mando`. The Kotlin namespace is `dev.vmd1.gossip`, so use the full class name in adb commands: `adb shell am start -n io.github.josuegalre.mando/dev.vmd1.gossip.ui.MainActivity`.
   - Gradle builds the protocol engine itself (`desktop/scripts/build-android.sh`, all four ABIs) the first time and skips it while `desktop/target/android` exists; `-PrebuildCore` forces a rebuild
   - for quick local builds set `GOSSIP_CORE_ABIS=arm64-v8a` to build just the ABI your device needs
 
@@ -48,7 +50,7 @@ cd android
 - **Android unit tests:** `cd android && ./gradlew testDebugUnitTest` (this builds a host copy of the protocol engine with `cargo build -p gossip-ffi` the first time)
 - **Device end-to-end (Universal Control):** `mac/scripts/run-tablet-e2e.sh [adb-serial] [scenario...]`
   - drives a real device with the same protocol code the Mac app uses and asserts on logcat and `dumpsys input`
-  - needs the debug APK installed, Gossip's service running and Shizuku running on the device
+  - needs the debug APK installed, Mando's service running and Shizuku running on the device
   - **quit the Mac app first** — it keeps its own session to the device and would take over
   - scenarios: `basic`, `idle`, `smooth`, `slow`, `hold`, `locate`, `nav`, `recross`, `drift`
   - set `UC_HOST=<device LAN IP>` to connect directly over Wi-Fi instead of through an adb tunnel

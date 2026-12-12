@@ -118,7 +118,7 @@ final class EmulatorE2ETests: XCTestCase {
             ("mac_noise_pub", myPublic.base64EncodedString()),
             ("mac_signing_pub", identity.signingKey.publicKey.rawRepresentation.base64EncodedString()),
         ] { command += " -e \(key) \(quoted(value))" }
-        command += " dev.vmd1.gossip.test/androidx.test.runner.AndroidJUnitRunner"
+        command += " io.github.josuegalre.mando.test/androidx.test.runner.AndroidJUnitRunner"
         let arguments = ["shell", command]
         let instrument = Process()
         instrument.executableURL = URL(fileURLWithPath: adbPath)

@@ -69,7 +69,7 @@ final class EmulatorCodePairingE2ETests: XCTestCase {
         // The Android side starts showing a code.
         let instrument = Process()
         instrument.executableURL = URL(fileURLWithPath: adbPath)
-        instrument.arguments = ["-s", serial, "shell", "am instrument -w -r -e class dev.vmd1.gossip.e2e.CodePairingE2eTest dev.vmd1.gossip.test/androidx.test.runner.AndroidJUnitRunner"]
+        instrument.arguments = ["-s", serial, "shell", "am instrument -w -r -e class dev.vmd1.gossip.e2e.CodePairingE2eTest io.github.josuegalre.mando.test/androidx.test.runner.AndroidJUnitRunner"]
         let instrumentOut = Pipe()
         instrument.standardOutput = instrumentOut
         instrument.standardError = instrumentOut

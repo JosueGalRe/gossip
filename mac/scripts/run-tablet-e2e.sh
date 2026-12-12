@@ -1,7 +1,7 @@
 #!/bin/bash
 # Scripted Universal Control end-to-end test against a real Android device (no mesh, no Mac app needed).
 #
-# Prerequisites: the debug APK is installed (`./gradlew :app:installDebug`, or `adb install -r`), Gossip's
+# Prerequisites: the debug APK is installed (`./gradlew :app:installDebug`, or `adb install -r`), Mando's
 # foreground service is running, and Shizuku is running on the device. The device may stay locked: the probe
 # activity shows over the keyguard.
 #
@@ -13,7 +13,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SERIAL="${1:-$(adb devices | awk 'NR==2{print $1}')}"; shift || true
-SCENARIOS=("${@:-basic idle}")
+if [ "$#" -eq 0 ]; then set -- basic idle; fi
 ADB=(adb -s "$SERIAL")
 OUT="${TMPDIR:-/tmp}/ucontrol-e2e"; mkdir -p "$OUT"
 DRIVER="$OUT/ucdriver"
@@ -30,7 +30,7 @@ SECRET_B64="AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 
 start_session() { # $1 = session id; echoes the port
   "${ADB[@]}" logcat -c
-  "${ADB[@]}" shell am broadcast -n dev.vmd1.gossip/.debug.ControlDebugReceiver -a dev.vmd1.gossip.debug.CONTROL_START \
+  "${ADB[@]}" shell am broadcast -n io.github.josuegalre.mando/dev.vmd1.gossip.debug.ControlDebugReceiver -a dev.vmd1.gossip.debug.CONTROL_START \
     --es sessionId "$1" --es secret "$SECRET_B64" >/dev/null
   for _ in $(seq 1 40); do
     port=$("${ADB[@]}" logcat -d -s ControlBridge | sed -n "s/.*\[$1\] listening on port \([0-9]*\).*/\1/p" | tail -1)
@@ -39,12 +39,12 @@ start_session() { # $1 = session id; echoes the port
   done
   return 1
 }
-end_session() { "${ADB[@]}" shell am broadcast -n dev.vmd1.gossip/.debug.ControlDebugReceiver -a dev.vmd1.gossip.debug.CONTROL_END --es sessionId "$1" >/dev/null; sleep 1.5; }
+end_session() { "${ADB[@]}" shell am broadcast -n io.github.josuegalre.mando/dev.vmd1.gossip.debug.ControlDebugReceiver -a dev.vmd1.gossip.debug.CONTROL_END --es sessionId "$1" >/dev/null; sleep 1.5; }
 devices() { "${ADB[@]}" shell dumpsys input | grep -c "Gossip \(Mouse\|Keyboard\)" ; }
 
-for scenario in ${SCENARIOS[@]}; do
+for scenario in "$@"; do
   echo "== scenario: $scenario"
-  "${ADB[@]}" shell am start -n dev.vmd1.gossip/.debug.InputProbeActivity >/dev/null; sleep 1.5
+  "${ADB[@]}" shell am start -n io.github.josuegalre.mando/dev.vmd1.gossip.debug.InputProbeActivity >/dev/null; sleep 1.5
   SID="e2e-$scenario-$RANDOM"
   PORT=$(start_session "$SID") || { fail "session did not become ready (is Shizuku running?)"; continue; }
   # UC_HOST=<device LAN ip> connects directly over Wi-Fi like the Mac app does (no adb tunnel jitter).

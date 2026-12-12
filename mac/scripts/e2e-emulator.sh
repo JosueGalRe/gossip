@@ -40,9 +40,9 @@ echo "== using $SERIAL"
 
 echo "== building the Android app and its instrumentation APK"
 (cd "$REPO/android" && ./gradlew -q :app:assembleDebug :app:assembleDebugAndroidTest) || exit 2
-"$ADB" -s "$SERIAL" install -r -t "$REPO/android/app/build/outputs/apk/debug/app-debug.apk" >/dev/null || exit 2
+"$ADB" -s "$SERIAL" install -r -t "$REPO/android/app/build/outputs/apk/debug/Mando-debug.apk" >/dev/null || exit 2
 "$ADB" -s "$SERIAL" install -r -t "$REPO/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" >/dev/null || exit 2
-"$ADB" -s "$SERIAL" shell pm clear dev.vmd1.gossip >/dev/null 2>&1   # fresh app data: no identity, no trusted devices
+"$ADB" -s "$SERIAL" shell pm clear io.github.josuegalre.mando >/dev/null 2>&1   # fresh app data: no identity, no trusted devices
 "$ADB" -s "$SERIAL" logcat -c
 
 echo "== building the protocol engine and the Mac test host"

@@ -72,5 +72,5 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: gossip-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: mando-debug-apk
+          path: android/app/build/outputs/apk/debug/Mando-debug.apk

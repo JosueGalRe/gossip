@@ -1,3 +1,4 @@
+import com.android.build.gradle.api.ApkVariantOutput
 import java.util.Properties
 
 plugins {
@@ -76,7 +77,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "dev.vmd1.gossip"
+        applicationId = "io.github.josuegalre.mando"
         minSdk = 29
         targetSdk = 34
         // Both come from the repo-root VERSION file (MAJOR.MINOR), so every release has a higher versionCode
@@ -152,6 +153,11 @@ android {
             excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
         }
     }
+}
+
+android.applicationVariants.all {
+    val apkName = if (name == "release") "Mando.apk" else "Mando-$name.apk"
+    outputs.withType<ApkVariantOutput>().all { outputFileName = apkName }
 }
 
 // Rebuilds bcprov-jdk18on with its signature metadata stripped (same class bytes) — see

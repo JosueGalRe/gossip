@@ -1,7 +1,7 @@
 # Design system
 
-The Android client is **Mando**. The Mac app and protocol are Gossip. An Android update keeps
-the existing application ID, trust store, settings, channels and wire names.
+The Android client is **Mando** (`io.github.josuegalre.mando`). The Mac app and protocol are Gossip.
+Mando has its own trust store, settings and notification channels. The Kotlin namespace and wire names stay the same.
 
 ## Android: Mando
 

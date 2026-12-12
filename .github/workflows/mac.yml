@@ -1,3 +1,4 @@
+# Modified for Mando from vmd1/gossip.
 name: Mac CI
 
 # One macOS job per change: `xcodebuild test` already builds the app, so a separate build job
@@ -63,8 +64,8 @@ jobs:
       - name: Build and test
         run: >
           xcodebuild
-          -project Gossip.xcodeproj
-          -scheme Gossip
+          -project Mando.xcodeproj
+          -scheme Mando
           -configuration Debug
           -destination 'platform=macOS'
           -derivedDataPath build

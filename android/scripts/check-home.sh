@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run against an unlocked device with setup complete. ANDROID_SERIAL selects the device.
 set -eu
-adb shell am start -W -n io.github.josuegalre.mando/dev.vmd1.gossip.ui.MainActivity >/dev/null
+adb shell am start -W -n io.github.josuegalre.mando/.ui.MainActivity >/dev/null
 # The service binds after the first frame. The screen must survive that recomposition.
 sleep 1
 tree=$(adb exec-out uiautomator dump /dev/tty)

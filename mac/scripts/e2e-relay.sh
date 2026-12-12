@@ -1,6 +1,7 @@
 #!/bin/bash
+# Modified for Mando from vmd1/gossip.
 # End-to-end test of the relay path on the Mac: starts the local relay server from relay/ on a free port, then runs
-# mac/GossipTests/RelayE2ETests, which pairs two in-process Mac TransportManagers through it (the LAN is off) and
+# mac/MandoTests/RelayE2ETests, which pairs two in-process Mac TransportManagers through it (the LAN is off) and
 # exchanges messages, including a 1 MiB payload. The nodes learn the relay address from a local relay directory (a tiny
 # HTTP server serving the JSON blob), so the directory poll, cache and reconfigure path run for real.
 #
@@ -55,8 +56,8 @@ echo "== building the protocol engine and the Mac test host"
 
 echo "== running the relay end-to-end test"
 (cd "$REPO/mac" && TEST_RUNNER_GOSSIP_E2E_RELAY="$ORIGIN" TEST_RUNNER_GOSSIP_E2E_DIRECTORY="$DIRECTORY_URL" \
-  xcodebuild -project Gossip.xcodeproj -scheme Gossip -configuration Debug -destination 'platform=macOS' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
-  -derivedDataPath "$OUT/derived" test -only-testing:GossipTests/RelayE2ETests >"$OUT/xcodebuild.log" 2>&1)
+  xcodebuild -project Mando.xcodeproj -scheme Mando -configuration Debug -destination 'platform=macOS' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+  -derivedDataPath "$OUT/derived" test -only-testing:MandoTests/RelayE2ETests >"$OUT/xcodebuild.log" 2>&1)
 STATUS=$?
 grep -E "Test Case .*(passed|failed|skipped)|error:|XCTAssert|failed:|timed out|Executed" "$OUT/xcodebuild.log" | head -40
 echo "== logs: $OUT/xcodebuild.log, $OUT/relay.log"

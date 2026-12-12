@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Modified for Mando from vmd1/gossip. -->
 <!-- The mark fills 68% of the launcher's central 72dp viewport. -->
 <inset xmlns:android="http://schemas.android.com/apk/res/android"
-    android:drawable="@drawable/ic_tile_gossip"
+    android:drawable="@drawable/ic_tile_mando"
     android:inset="27.33%" />

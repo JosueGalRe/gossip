@@ -1,3 +1,4 @@
+<!-- Modified for Mando from vmd1/gossip. -->
 # Building and signing
 
 How to build, test and sign Mando, and how releases are made.
@@ -24,10 +25,10 @@ How to build, test and sign Mando, and how releases are made.
 cd mac
 scripts/build-core.sh        # this machine's architecture; add --universal for arm64 + x86_64
 xcodegen generate
-xcodebuild -project Gossip.xcodeproj -scheme Gossip -configuration Release -destination 'platform=macOS' build
+xcodebuild -project Mando.xcodeproj -scheme Mando -configuration Release -destination 'platform=macOS' build
 ```
 
-  - the output is `Mando.app` (`io.github.josuegalre.mando`). The Xcode project, scheme and Swift module are still named `Gossip`. Screen Mirroring and Messages run inside Mando.
+  - the output is `Mando.app` (`io.github.josuegalre.mando`). Screen Mirroring and Messages run inside Mando.
   - re-run `xcodegen generate` after adding or removing files or editing `project.yml`
 - **Android**
 
@@ -37,7 +38,7 @@ cd android
 ./gradlew assembleRelease    # app/build/outputs/apk/release/Mando.apk (requires signing to install)
 ```
 
-  - Both variants use `io.github.josuegalre.mando`. The Kotlin namespace is `dev.vmd1.gossip`, so use the full class name in adb commands: `adb shell am start -n io.github.josuegalre.mando/dev.vmd1.gossip.ui.MainActivity`.
+  - Both variants use `io.github.josuegalre.mando` as the application ID and namespace. Launch with `adb shell am start -n io.github.josuegalre.mando/.ui.MainActivity`.
   - Gradle builds the protocol engine itself (`desktop/scripts/build-android.sh`, all four ABIs) the first time and skips it while `desktop/target/android` exists; `-PrebuildCore` forces a rebuild
   - for quick local builds set `GOSSIP_CORE_ABIS=arm64-v8a` to build just the ABI your device needs
 
@@ -45,7 +46,7 @@ cd android
 
 - **Rust core and bindings:** `cd desktop && cargo test`; see [`desktop/README.md`](../desktop/README.md) for the interop tests against the apps' own code and for running the suite on a device
 - **Mac unit tests**
-  - `xcodebuild test -project Gossip.xcodeproj -scheme Gossip -destination 'platform=macOS'`
+  - `xcodebuild test -project Mando.xcodeproj -scheme Mando -destination 'platform=macOS'`
   - the app is the test host, so it launches during the run (with throwaway identity and trust stores, never the real Keychain items), and redirect the output to a file because it is long
 - **Android unit tests:** `cd android && ./gradlew testDebugUnitTest` (this builds a host copy of the protocol engine with `cargo build -p gossip-ffi` the first time)
 - **Device end-to-end (Universal Control):** `mac/scripts/run-tablet-e2e.sh [adb-serial] [scenario...]`
@@ -152,7 +153,7 @@ The Mac app can reach paired devices that are not on the same network through th
 The built-in default is `RelayEndpointPolicy.defaultOrigin`, `wss://gossip.vmd1.dev`. The relay actually used is the
 custom address if set, else the `relayServer` named by the relay directory, else that default. The directory is an HTTPS
 JSON endpoint whose URL is one constant, `RelayEndpointPolicy.directoryEndpoint`
-(`mac/Gossip/Transport/RelayEndpointPolicy.swift`), currently `https://api.vmd1.dev/v1/config/gossip`:
+(`mac/Mando/Transport/RelayEndpointPolicy.swift`), currently `https://api.vmd1.dev/v1/config/gossip`:
 **set it to the real URL before release**; while it is the placeholder the app does not poll and just uses the default.
 `RelayDirectoryService` polls only while the relay is on (on launch, every 6 h, with backoff on failure and once more when
 the relay socket cannot connect), parses the answer in the Rust core (any `wss://`/`ws://` host it names is used) and

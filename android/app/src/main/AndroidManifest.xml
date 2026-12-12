@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Modified for Mando from vmd1/gossip. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
@@ -238,11 +239,11 @@
             android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
-        <!-- Quick Settings tile: the paired device's status; tap pauses or resumes Gossip. Listens only when asked. -->
+        <!-- Quick Settings tile: the paired device's status; tap pauses or resumes Mando. Listens only when asked. -->
         <service
-            android:name=".service.GossipTileService"
+            android:name=".service.MandoTileService"
             android:exported="true"
-            android:icon="@drawable/ic_tile_gossip"
+            android:icon="@drawable/ic_tile_mando"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
@@ -267,7 +268,7 @@
 
         <!-- Home screen widget: the paired device, its status and Ring. -->
         <receiver
-            android:name=".ui.GossipWidget"
+            android:name=".ui.MandoWidget"
             android:exported="true"
             android:label="@string/app_name">
             <intent-filter>
@@ -275,7 +276,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_gossip_info" />
+                android:resource="@xml/widget_mando_info" />
         </receiver>
     </application>
 

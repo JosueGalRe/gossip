@@ -1,6 +1,7 @@
+# Modified for Mando from vmd1/gossip.
 # Xcode
 mac/DerivedData/
-mac/Gossip.xcodeproj/
+mac/*.xcodeproj/
 *.xcuserstate
 xcuserdata/
 .DS_Store

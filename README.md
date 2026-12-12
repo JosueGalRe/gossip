@@ -1,9 +1,10 @@
+<!-- Modified for Mando from vmd1/gossip. -->
 > [!NOTE]
 > **Mando** is the Mac and Android client in this fork of [vmd1/gossip](https://github.com/vmd1/gossip). [Build Mando](#getting-the-fork) to get the Droppy integration and [other additions](#what-this-fork-adds).
 
 <div align="center">
 
-<img src="mac/Gossip/Resources/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png" alt="Mando" width="96" height="96">
+<img src="mac/Mando/Resources/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png" alt="Mando" width="96" height="96">
 
 # Mando
 
@@ -25,7 +26,7 @@ Direct on your local network, optionally relayed (end-to-end encrypted) when you
 
 ## What this fork adds
 
-- **Your phone in the notch.** A local bridge feeds the [Gossip droplet](https://github.com/JosueGalRe/gossip-droplet) for [Droppy](https://getdroppy.app): the phone's notifications (reply, dismiss, or use the app's own buttons), battery, media, SMS, clipboard arrivals, its apps as Mac windows, its Do Not Disturb and hotspot, and Ring. The bridge is a Unix socket that only accepts processes signed by Droppy's team. While Droppy is connected, the Mac doesn't show the same notification twice.
+- **Your phone in the notch.** A local bridge feeds the [Mando droplet](https://github.com/JosueGalRe/mando-droplet) for [Droppy](https://getdroppy.app): the phone's notifications (reply, dismiss, or use the app's own buttons), battery, media, SMS, clipboard arrivals, its apps as Mac windows, its Do Not Disturb and hotspot, and Ring. The bridge is a Unix socket that only accepts processes signed by Droppy's team. While Droppy is connected, the Mac doesn't show the same notification twice.
 - **Richer notifications.** Sender photos, pictures, the app's own action buttons, suggested replies and live ongoing notifications such as progress, timers and calls, plus the phone's volume from the Mac.
 - **Chat notifications.** The droplet can show recent messages included by Android and open a Slack, Discord or Telegram chat when a supported destination is available. Replies check that the phone still has the same notification.
 - **Last location.** On Android, choose a paired Mac and turn on **⋮ → Share last location**. Grant approximate location and keep sync running. Only that Mac gets the latest fix. Pause or restart ends sharing. The droplet’s battery menu opens Maps or forgets the saved fix.
@@ -49,7 +50,7 @@ cd mac
 scripts/use-apple-development-signing.sh   # after adding a free Apple Development certificate in Xcode
 scripts/build-core.sh
 xcodegen generate
-xcodebuild -project Gossip.xcodeproj -scheme Gossip -configuration Release -destination 'platform=macOS' build
+xcodebuild -project Mando.xcodeproj -scheme Mando -configuration Release -destination 'platform=macOS' build
 ```
 
 ```bash
@@ -59,8 +60,9 @@ cd android
 
 - On Mac, quit Gossip and move `Mando.app` into `/Applications` for launch at login. [Upgrading from Gossip](docs/getting-started.md#1-install-the-mac-app) keeps the Mac's data and imports preferences. macOS may ask for permissions again.
 - On Android, Mando (`io.github.josuegalre.mando`) installs alongside Gossip and earlier builds of Mando (`dev.vmd1.gossip`). Pair and grant permissions again on the first launch. The old app keeps its data.
+- Upgrading an existing `io.github.josuegalre.mando` install keeps its data. After the Kotlin package change, check notification access and device admin for Lock on Leave, and re-add any missing widgets or Quick Settings tiles.
 - Run the fork on the Mac and on the phone. Mixing it with upstream builds isn't tested.
-- For the notch, install [Droppy](https://getdroppy.app) and then [the droplet](https://github.com/JosueGalRe/gossip-droplet#install).
+- For the notch, install [Droppy](https://getdroppy.app) and then [the droplet](https://github.com/JosueGalRe/mando-droplet#install).
 
 Droppy bridge v2 adds clipboard pinning and deletion, file retries, screen sharing indicators and send results.
 Update both apps for notification replies: Android sends `notification.reply_result` only to the requesting device,
@@ -164,8 +166,8 @@ More in the [architecture overview](docs/architecture.md), the [relay threat mod
 
 | Path | What's there |
 |---|---|
-| `mac/Gossip` | Mac app (Swift) |
-| `android/app/src/main/kotlin/dev/vmd1/gossip` | Android app (Kotlin) |
+| `mac/Mando` | Mac app (Swift) |
+| `android/app/src/main/kotlin/io/github/josuegalre/mando` | Android app (Kotlin) |
 | `desktop/core` | Shared Rust core: transport, trust, state sync, pairing, feature logic |
 | `relay/` | Relay server (TypeScript) and Docker image; also serves the website |
 | `schema/` | Message type registry, the contract between the apps |

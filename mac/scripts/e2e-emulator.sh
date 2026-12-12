@@ -1,4 +1,5 @@
 #!/bin/bash
+# Modified for Mando from vmd1/gossip.
 # End-to-end test of the Mac app against the Android app on an emulator, both running their real TransportManager and the
 # Rust protocol engine. Nothing touches a real phone or the real Gossip data on this Mac: the emulator is fresh and the
 # Mac test host uses throwaway identity and trust stores.
@@ -7,7 +8,7 @@
 #
 # Needs: an arm64 AVD, the Android SDK, a Rust toolchain (the apps build the engine), Xcode and XcodeGen.
 # What it does: boots the AVD headless if none is running, builds and installs the debug app and the instrumentation APK,
-# then runs mac/GossipTests/EmulatorE2ETests, which starts the Android side (android/.../e2e/TransportE2eTest) itself.
+# then runs mac/MandoTests/EmulatorE2ETests, which starts the Android side (android/.../e2e/TransportE2eTest) itself.
 set -uo pipefail
 export PATH="$HOME/.cargo/bin:/opt/homebrew/opt/rustup/bin:$PATH"   # the apps build the Rust engine
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -51,8 +52,8 @@ echo "== building the protocol engine and the Mac test host"
 
 echo "== running the end-to-end test (about three minutes)"
 (cd "$REPO/mac" && TEST_RUNNER_GOSSIP_E2E_ADB_SERIAL="$SERIAL" TEST_RUNNER_GOSSIP_E2E_ADB="$ADB" \
-  xcodebuild -project Gossip.xcodeproj -scheme Gossip -configuration Debug -destination 'platform=macOS' \
-  -derivedDataPath "$OUT/derived" test -only-testing:GossipTests/EmulatorE2ETests >"$OUT/xcodebuild.log" 2>&1)
+  xcodebuild -project Mando.xcodeproj -scheme Mando -configuration Debug -destination 'platform=macOS' \
+  -derivedDataPath "$OUT/derived" test -only-testing:MandoTests/EmulatorE2ETests >"$OUT/xcodebuild.log" 2>&1)
 STATUS=$?
 grep -E "Android E2E log|E2E:|OK \(|FAILURES|Test Case .*(passed|failed|skipped)|error:|XCTAssert|failed:|timed out" "$OUT/xcodebuild.log" | grep -v "linkd\|Registry" | head -80
 echo "== full logs: $OUT/xcodebuild.log, $OUT/emulator.log"

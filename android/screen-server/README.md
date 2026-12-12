@@ -1,8 +1,9 @@
+<!-- Modified for Mando from vmd1/gossip. -->
 # On-device screen capture (scrcpy server via Shizuku)
 
 **Status (2026-10-01): Android side implemented and verified on Android 16 and Android 12
 emulators, plus one smoke run on a real Samsung SM-S711B (Android 16). Mac viewer built
-(`mac/Gossip/Features/ScreenMirror/`); the old `adb`/`scrcpy` pipeline has been removed entirely.**
+(`mac/Mando/Features/ScreenMirror/`); the old `adb`/`scrcpy` pipeline has been removed entirely.**
 
 Gossip bundles the upstream **scrcpy server** (Genymobile/scrcpy v4.1, Apache 2.0,
 `app/src/main/assets/scrcpy-server-v4.1.jar`, SHA-256
@@ -167,7 +168,7 @@ Still not covered on hardware: control injection, sustained motion, latency, rot
   motion, bitrate behavior, and latency were **not** measured. The "first video at +4.5s" the test
   client prints includes its own wrong-token/second-viewer test steps; it is not a latency number.
   (`screen.ready` itself arrives ~1.1 s after `screen.start`.)
-- **Mac viewer** (`mac/Gossip/Features/ScreenMirror/`): see its own section below for what was and wasn't verified end to end.
+- **Mac viewer** (`mac/Mando/Features/ScreenMirror/`): see its own section below for what was and wasn't verified end to end.
 - **The WebSocket is encrypted** (`ScreenCipher`, mirrored by `mac/.../ScreenCipher.swift`): every message is
   a binary message sealed with ChaCha20-Poly1305 under per-direction HKDF keys derived from a 256-bit
   per-session `secret` delivered only inside the Noise-encrypted mesh (`screen.ready`, direct-only
@@ -183,7 +184,7 @@ Still not covered on hardware: control injection, sustained motion, latency, rot
   session); not cleaned up.
 - There is no fallback path: if a particular device can't run the Shizuku-launched server, mirroring simply reports an error (`screen.error`) for that device.
 
-## Mac viewer (`mac/Gossip/Features/ScreenMirror/`)
+## Mac viewer (`mac/Mando/Features/ScreenMirror/`)
 `ScreenMirrorController` negotiates the session (`screen.start` re-sent every 2.5 s until
 `screen.ready`, 20 s timeout, `screen.error` surfaced in the menu), `ScreenBridgeClient`
 (`NWProtocolWebSocket`) connects with the session secret, `H264SampleFeeder` converts Annex-B→AVCC and
@@ -224,7 +225,7 @@ session, scrcpy's default) and the relay opens a third socket (order: video, aud
 plaintext on the LAN like the video. scrcpy sends the raw codec id as `0x00726177`; `0`/`1` mean
 audio disabled/error and the session continues video-only (`audio: null` in the header).
 - **Verified on the real phone (Samsung SM-S711B, Android 16):** a debug-only 440 Hz tone
-  (`am broadcast -a dev.vmd1.gossip.DEBUG_PLAY_TONE`) arrived through the bridge as 213 packets /
+  (`am broadcast -a io.github.josuegalre.mando.DEBUG_PLAY_TONE`) arrived through the bridge as 213 packets /
   4.54 s of PCM; the loudest 1 s window had 880 zero-crossings/s (= 440 Hz), left == right, ~half the
   100 ms blocks silent (the tone is 2 s of a 4.5 s capture).
 - **Mac playback** (`ScreenAudioPlayer`: `AVAudioEngine`, ~60 ms prebuffer, drops audio rather than

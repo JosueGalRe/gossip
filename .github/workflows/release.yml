@@ -1,3 +1,4 @@
+# Modified for Mando from vmd1/gossip.
 name: Release
 
 # A release is cut when the `VERSION` file changes on main (MAJOR.MINOR, e.g. `1.1`): the tag is `v<VERSION>`.
@@ -51,7 +52,7 @@ jobs:
           echo "Releasing v$v"
           echo "number=$v" >> "$GITHUB_OUTPUT"
           echo "tag=v$v" >> "$GITHUB_OUTPUT"
-          echo "title=Gossip $v ($(date -u +%Y-%m-%d))" >> "$GITHUB_OUTPUT"
+          echo "title=Mando $v ($(date -u +%Y-%m-%d))" >> "$GITHUB_OUTPUT"
 
   android-release:
     needs: version
@@ -213,8 +214,8 @@ jobs:
       - name: Build (signed Release)
         run: >
           xcodebuild
-          -project Gossip.xcodeproj
-          -scheme Gossip
+          -project Mando.xcodeproj
+          -scheme Mando
           -configuration Release
           -destination 'platform=macOS'
           -derivedDataPath build

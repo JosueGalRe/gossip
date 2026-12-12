@@ -1,3 +1,4 @@
+// Modified for Mando from vmd1/gossip.
 // Java-only hidden-API stub module for Instant Hotspot (see features/hotspot/TetherHelper.kt).
 // `compileOnly`-referenced from `app` — never packaged into the app's own dex output.
 // The `dev.rikka.tools.refine` Gradle *plugin* (the bytecode-rewriting transform) is
@@ -9,7 +10,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.vmd1.gossip.systemapistubs"
+    namespace = "io.github.josuegalre.mando.systemapistubs"
     compileSdk = 36
 
     defaultConfig {

@@ -1,4 +1,5 @@
-name: Gossip
+# Modified for Mando from vmd1/gossip.
+name: Mando
 options:
   bundleIdPrefix: io.github.josuegalre
   deploymentTarget:
@@ -27,25 +28,24 @@ packages:
     path: ../desktop/target/swift-package
 
 targets:
-  Gossip:
+  Mando:
     type: application
-    productName: Mando
     platform: macOS
     sources:
-      - path: Gossip
+      - path: Mando
         excludes:
           - "Resources/Info.plist"
-          - "Resources/Gossip.entitlements"
+          - "Resources/Mando.entitlements"
       - path: Shared
+      - path: ../LICENSE
+        buildPhase: resources
     dependencies:
       - package: GossipCoreKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.josuegalre.mando
-        PRODUCT_NAME: Mando
-        PRODUCT_MODULE_NAME: Gossip
-        INFOPLIST_FILE: Gossip/Resources/Info.plist
-        CODE_SIGN_ENTITLEMENTS: Gossip/Resources/Gossip.entitlements
+        INFOPLIST_FILE: Mando/Resources/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Mando/Resources/Mando.entitlements
         GENERATE_INFOPLIST_FILE: NO
         ENABLE_PREVIEWS: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -53,29 +53,29 @@ targets:
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
 
-  GossipTests:
+  MandoTests:
     type: bundle.unit-test
     platform: macOS
     sources:
-      - path: GossipTests
+      - path: MandoTests
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.josuegalre.mando.tests
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
-      - target: Gossip
+      - target: Mando
 
 schemes:
-  Gossip:
+  Mando:
     build:
       targets:
-        Gossip: all
-        GossipTests: [test]
+        Mando: all
+        MandoTests: [test]
     run:
       config: Debug
     test:
       config: Debug
       targets:
-        - GossipTests
+        - MandoTests
     archive:
       config: Release

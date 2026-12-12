@@ -1,4 +1,5 @@
 #!/bin/bash
+# Modified for Mando from vmd1/gossip.
 # Cross-device end-to-end test of the relay: the Mac app's real TransportManager against the Android app's real
 # TransportManager on an emulator, where the two talk to each other ONLY through a local relay server (relay/). Nothing
 # touches a real phone or the real Gossip data on this Mac: the emulator is fresh and the Mac test host uses throwaway
@@ -8,7 +9,7 @@
 #
 # Needs: Node 18+, an arm64 AVD, the Android SDK, a Rust toolchain (the apps build the engine), Xcode and XcodeGen.
 # What it does: boots the AVD headless if none is running, builds and installs the debug app and the instrumentation APK,
-# builds the relay, then runs mac/GossipTests/EmulatorRelayE2ETests. That test starts (and later kills and restarts) the relay
+# builds the relay, then runs mac/MandoTests/EmulatorRelayE2ETests. That test starts (and later kills and restarts) the relay
 # on a free port, maps it into the emulator with `adb reverse` so both devices use the SAME address ws://127.0.0.1:<port>
 # (the origin string is signed into every join, so it must match on both sides), pairs the devices over the LAN-style path,
 # then takes the LAN away and checks everything over the relay. It takes about five minutes.
@@ -64,8 +65,8 @@ PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); p
 echo "== running the cross-device relay end-to-end test (relay on 127.0.0.1:$PORT, about five minutes)"
 (cd "$REPO/mac" && TEST_RUNNER_GOSSIP_E2E_ADB_SERIAL="$SERIAL" TEST_RUNNER_GOSSIP_E2E_ADB="$ADB" \
   TEST_RUNNER_GOSSIP_E2E_RELAY_DIR="$REPO/relay" TEST_RUNNER_GOSSIP_E2E_NODE="$NODE" TEST_RUNNER_GOSSIP_E2E_RELAY_PORT="$PORT" \
-  xcodebuild -project Gossip.xcodeproj -scheme Gossip -configuration Debug -destination 'platform=macOS' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
-  -derivedDataPath "$OUT/derived" test -only-testing:GossipTests/EmulatorRelayE2ETests >"$OUT/xcodebuild.log" 2>&1)
+  xcodebuild -project Mando.xcodeproj -scheme Mando -configuration Debug -destination 'platform=macOS' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+  -derivedDataPath "$OUT/derived" test -only-testing:MandoTests/EmulatorRelayE2ETests >"$OUT/xcodebuild.log" 2>&1)
 STATUS=$?
 grep -E "Android E2E log|E2E:|OK \(|FAILURES|Test Case .*(passed|failed|skipped)|error:|XCTAssert|failed:|timed out" "$OUT/xcodebuild.log" | grep -v "linkd\|Registry" | head -120
 echo "== full logs: $OUT/xcodebuild.log, $OUT/emulator.log"

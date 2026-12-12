@@ -1,3 +1,4 @@
+// Modified for Mando from vmd1/gossip.
 import com.android.build.gradle.api.ApkVariantOutput
 import java.util.Properties
 
@@ -69,7 +70,7 @@ val buildGossipCoreHost by tasks.registering(Exec::class) {
 }
 
 android {
-    namespace = "dev.vmd1.gossip"
+    namespace = "io.github.josuegalre.mando"
     // 36 (Android 16), not 34: needed at compile time only, for `@RefineAs(TetheringManager
     // .class)` in the vendored features/hotspot stub — that class isn't in the public SDK
     // jar until API 36. minSdk/targetSdk are unchanged; this doesn't affect runtime

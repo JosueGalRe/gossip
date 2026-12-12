@@ -1,3 +1,4 @@
+// Modified for Mando from vmd1/gossip.
 pluginManagement {
     repositories {
         google()
@@ -14,6 +15,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "gossip"
+rootProject.name = "mando"
 include(":app")
 include(":system-api-stubs")

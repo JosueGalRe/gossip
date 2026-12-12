@@ -24,6 +24,7 @@ import io.github.josuegalre.mando.features.clipboard.ClipboardSyncManager
 import io.github.josuegalre.mando.features.dnd.DndSyncManager
 import io.github.josuegalre.mando.features.media.MediaControlBridge
 import io.github.josuegalre.mando.features.notifications.NotificationMirrorReceiver
+import io.github.josuegalre.mando.features.peripheral.MacControls
 import io.github.josuegalre.mando.features.proximity.BLEProximityMonitor
 import io.github.josuegalre.mando.features.proximity.LockOnLeaveManager
 import io.github.josuegalre.mando.features.screenmirror.ScreenMirrorState
@@ -66,7 +67,7 @@ class SyncForegroundService : Service() {
     private lateinit var bleProximityMonitor: BLEProximityMonitor
     private lateinit var lockOnLeaveManager: LockOnLeaveManager
     private lateinit var handoffManager: io.github.josuegalre.mando.features.handoff.HandoffManager
-    private lateinit var macControls: io.github.josuegalre.mando.features.peripheral.MacControls
+    private lateinit var macControls: MacControls
     private lateinit var fileTransfers: io.github.josuegalre.mando.features.filetransfer.FileTransferHost
     private var shizukuManager: io.github.josuegalre.mando.features.hotspot.ShizukuManager? = null
     private var messagesBridge: io.github.josuegalre.mando.features.messages.MessagesBridge? = null
@@ -373,7 +374,7 @@ class SyncForegroundService : Service() {
             shizukuReady = { shizukuManager?.state?.value == io.github.josuegalre.mando.features.hotspot.ShizukuManager.State.CONNECTED }
         ).also { it.start() }
         // The Mac's media keys in the shade and its lock tile (this fork).
-        macControls = io.github.josuegalre.mando.features.peripheral.MacControls(applicationContext, transportManager, identity.deviceId, serviceScope)
+        macControls = MacControls(applicationContext, transportManager, identity.deviceId, serviceScope)
         // Files to and from a paired computer (this fork starts what upstream's file transfer leaves unwired).
         fileTransfers = io.github.josuegalre.mando.features.filetransfer.FileTransferHost(
             applicationContext, transportManager, messageRouter, identity.deviceId, trustedDevices, serviceScope
@@ -785,11 +786,10 @@ class SyncForegroundService : Service() {
                 if (control.isPaused) return@collect
                 control.publish(status)
                 refreshNotification()
-                macControls.show(status, control.macControls.value)
             }
         }
         serviceScope.launch { control.quiet.collect { refreshNotification() } }
-        serviceScope.launch { control.macControls.collect { macControls.show(control.status.value, it) } }
+        serviceScope.launch { control.macControls.collect { refreshNotification() } }
     }
 
     private fun refreshNotification() {
@@ -927,23 +927,32 @@ class SyncForegroundService : Service() {
             this, 2, Intent(this, SyncForegroundService::class.java).setAction(ACTION_PAUSE), PendingIntent.FLAG_IMMUTABLE
         )
         val name = status.deviceName
-        return NotificationCompat.Builder(this, ensureChannel(quiet))
-            .setContentTitle(
-                when {
-                    name == null -> getString(R.string.sync_notification_title)
-                    status.connected -> "Connected to $name"
-                    else -> name
-                }
-            )
-            .setContentText(if (sharingLocation) "Sharing last location · Pause to stop" else if (name == null) getString(R.string.sync_notification_text) else status.summary)
+        val title = when {
+            name == null -> getString(R.string.sync_notification_title)
+            status.connected -> "Connected to $name"
+            else -> name
+        }
+        val summary = when {
+            sharingLocation -> "Sharing last location · Pause to stop"
+            name == null -> getString(R.string.sync_notification_text)
+            else -> status.summary
+        }
+        val showKeys = !sharingLocation && control.macControls.value && MacControls.target(status) != null
+        val builder = NotificationCompat.Builder(this, ensureChannel(quiet))
+            .setContentTitle(if (showKeys) name else title)
+            .setContentText(if (showKeys) status.connectionSummary(compact = true) else summary)
             .setSmallIcon(R.drawable.ic_tile_mando)
             .setPriority(if (quiet) NotificationCompat.PRIORITY_MIN else NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setContentIntent(open)
-            .addAction(0, "Pause", pause)
-            .build()
+        if (showKeys) {
+            macControls.addToNotification(builder, title, summary, pause)
+        } else {
+            builder.addAction(0, getString(R.string.pause_sync), pause)
+        }
+        return builder.build()
     }
 
     private fun ensureChannel(quiet: Boolean): String {

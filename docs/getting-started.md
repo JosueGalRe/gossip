@@ -78,6 +78,8 @@ On the Mac, enable **Phone as trackpad & keyboard** in Mando and [allow Mando to
 
 **Send files** offers the selected documents to that device over a direct connection. **Ring** changes to **Stop** while the device rings. **Pause sync** stops synchronization for all pairings. **Sync settings** controls what this phone shares, and **Permissions** shows which Android grants are missing.
 
+Turn on **Settings → Mac controls** on Android to add previous, play/pause and next to the sync notification. Expand it for volume controls and **Pause sync**. Play/pause controls the Mac’s audio; **Pause sync** stops Mando.
+
 ## 4. Check the connection
 
 - the device list shows how each device is reachable

@@ -198,7 +198,7 @@ internal fun AppSettings(control: MandoControl, onOpen: (SettingsPage) -> Unit) 
     }
     SettingsGroup {
         SettingSwitch("Quiet notification", "Hide the sync icon from the status bar", quiet, control::setQuiet)
-        SettingSwitch("Mac controls", "Show media and volume keys in the notification shade", macControls, control::setMacControls)
+        SettingSwitch("Mac controls", "Add playback and volume buttons to the sync notification", macControls, control::setMacControls)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             SettingSwitch("Files on your Mac", "Browse shared storage in Finder, read-only", phoneFiles, { on ->
                 control.setPhoneFiles(on)

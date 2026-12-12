@@ -27,15 +27,18 @@ data class MandoStatus(
             paused -> "Paused"
             deviceName == null -> "No devices paired"
             !connected -> if (searching) "Looking for $deviceName…" else "Not connected"
-            else -> listOfNotNull(
-                when (reach) {
-                    Connectivity.DIRECT -> "Local network"
-                    Connectivity.RELAYED -> "Through the relay"
-                    else -> "Through another device"
-                },
-                battery?.let { "${it.level}%" + if (it.isCharging) " ⚡" else "" }
-            ).joinToString(" · ")
+            else -> connectionSummary(compact = false)
         }
+
+    internal fun connectionSummary(compact: Boolean): String {
+        val route = when (reach) {
+            Connectivity.DIRECT -> if (compact) "Local" else "Local network"
+            Connectivity.RELAYED -> if (compact) "Relay" else "Through the relay"
+            Connectivity.MESH -> if (compact) "Mesh" else "Through another device"
+            Connectivity.NONE -> return "Not connected"
+        }
+        return listOfNotNull(route, battery?.let { "${it.level}%" + if (it.isCharging) " ⚡" else "" }).joinToString(" · ")
+    }
 }
 
 /**
@@ -53,7 +56,7 @@ class MandoControl private constructor(private val context: Context) {
     val quiet: StateFlow<Boolean> = _quiet
 
     private val _macControls = MutableStateFlow(prefs.getBoolean(KEY_MAC_CONTROLS, false))
-    /** The connected Mac's media keys as a notification in the shade (off until the user turns it on). */
+    /** Include the connected Mac's media keys in the sync notification. */
     val macControls: StateFlow<Boolean> = _macControls
 
     private val _phoneFiles = MutableStateFlow(prefs.getBoolean(KEY_PHONE_FILES, false))

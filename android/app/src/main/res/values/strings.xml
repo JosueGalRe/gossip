@@ -4,4 +4,5 @@
     <string name="sync_notification_channel">Mando sync</string>
     <string name="sync_notification_title">Mando is running</string>
     <string name="sync_notification_text">Watching for your paired devices</string>
+    <string name="pause_sync">Pause sync</string>
 </resources>

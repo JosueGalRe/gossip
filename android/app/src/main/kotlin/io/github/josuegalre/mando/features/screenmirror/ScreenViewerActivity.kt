@@ -1,7 +1,6 @@
 // Modified for Mando from vmd1/gossip.
 package io.github.josuegalre.mando.features.screenmirror
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -13,21 +12,44 @@ import android.media.MediaCodec
 import android.media.MediaFormat
 import android.os.Bundle
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Circle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Square
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface as ControlBar
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import io.github.josuegalre.mando.crypto.IdentityKeyStore
 import io.github.josuegalre.mando.features.settings.Feature
 import io.github.josuegalre.mando.features.settings.FeatureSettings
 import io.github.josuegalre.mando.transport.TransportManagerHolder
+import io.github.josuegalre.mando.ui.theme.ConnectTheme
 import io.github.josuegalre.mando.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +65,7 @@ private const val TAG = "ScreenViewer"
  * The negotiation and the encrypted transport are [ScreenViewerSession]; the device being mirrored needs Shizuku, this
  * viewer does not.
  */
-class ScreenViewerActivity : Activity(), ScreenViewerSession.Listener, SurfaceHolder.Callback {
+class ScreenViewerActivity : ComponentActivity(), ScreenViewerSession.Listener, SurfaceHolder.Callback {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var session: ScreenViewerSession? = null
     private lateinit var surfaceView: SurfaceView
@@ -78,25 +100,12 @@ class ScreenViewerActivity : Activity(), ScreenViewerSession.Listener, SurfaceHo
 
     private fun toggleKeyboard() {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-        if (keyboardShown) {
+        if (ViewCompat.getRootWindowInsets(keyboardInput)?.isVisible(WindowInsetsCompat.Type.ime()) == true) {
             imm.hideSoftInputFromWindow(keyboardInput.windowToken, 0)
         } else {
             keyboardInput.requestFocus()
             imm.showSoftInput(keyboardInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
         }
-        keyboardShown = !keyboardShown
-    }
-    private var keyboardShown = false
-
-    /** A hardware keyboard types straight into the mirrored device (Back still closes this screen). */
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        val code = event.keyCode
-        if (event.source and android.view.InputDevice.SOURCE_KEYBOARD == android.view.InputDevice.SOURCE_KEYBOARD &&
-            event.device?.isVirtual == false && code != android.view.KeyEvent.KEYCODE_BACK && event.action != android.view.KeyEvent.ACTION_MULTIPLE) {
-            session?.sendControl(ScrcpyControl.keycode(code, event.action == android.view.KeyEvent.ACTION_DOWN, event.metaState))
-            return true
-        }
-        return super.dispatchKeyEvent(event)
     }
 
     /** Re-fits the picture when this device rotates (the activity handles the change itself, so the session survives it). */
@@ -138,26 +147,40 @@ class ScreenViewerActivity : Activity(), ScreenViewerSession.Listener, SurfaceHo
             addView(status, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             addView(keyboardInput, FrameLayout.LayoutParams(1, 1, Gravity.TOP or Gravity.START))
         }
-        val nav = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.parseColor("#CC000000"))
-            for ((label, key) in listOf("◁" to ScrcpyControl.KEY_BACK, "○" to ScrcpyControl.KEY_HOME, "□" to ScrcpyControl.KEY_APP_SWITCH)) {
-                addView(Button(context).apply {
-                    text = label; setTextColor(Color.WHITE); setBackgroundColor(Color.TRANSPARENT)
-                    contentDescription = when (key) { ScrcpyControl.KEY_BACK -> "Back"; ScrcpyControl.KEY_HOME -> "Home"; else -> "Recents" }
-                    setOnClickListener { session?.sendControl(ScrcpyControl.keyPress(key)) }
-                }, LinearLayout.LayoutParams(0, -2, 1f))
+        val nav = ComposeView(this).apply {
+            setContent {
+                BackHandler { finish() }
+                ConnectTheme {
+                    ControlBar(color = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            IconButton(onClick = { session?.sendControl(ScrcpyControl.keyPress(ScrcpyControl.KEY_BACK)) }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                            }
+                            IconButton(onClick = { session?.sendControl(ScrcpyControl.keyPress(ScrcpyControl.KEY_HOME)) }) {
+                                Icon(Icons.Default.Circle, "Home")
+                            }
+                            IconButton(onClick = { session?.sendControl(ScrcpyControl.keyPress(ScrcpyControl.KEY_APP_SWITCH)) }) {
+                                Icon(Icons.Default.Square, "Recents")
+                            }
+                            IconButton(onClick = ::toggleKeyboard) { Icon(Icons.Default.Keyboard, "Keyboard") }
+                            FilledTonalIconButton(onClick = { finish() }) { Icon(Icons.Default.Close, "Stop mirroring") }
+                        }
+                    }
+                }
             }
-            addView(Button(context).apply {
-                text = "⌨"; setTextColor(Color.WHITE); setBackgroundColor(Color.TRANSPARENT); contentDescription = "Keyboard"
-                setOnClickListener { toggleKeyboard() }
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(Button(context).apply {
-                text = "✕"; setTextColor(Color.WHITE); setBackgroundColor(Color.TRANSPARENT); contentDescription = "Stop mirroring"
-                setOnClickListener { finish() }
-            }, LinearLayout.LayoutParams(0, -2, 1f))
         }
-        setContentView(LinearLayout(this).apply {
+        setContentView(object : LinearLayout(this) {
+            // Route physical keys before the invisible IME field consumes them. Back stays local.
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                if (event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD) && event.device?.isVirtual == false &&
+                    event.keyCode != KeyEvent.KEYCODE_BACK && event.action != KeyEvent.ACTION_MULTIPLE) {
+                    session?.sendControl(ScrcpyControl.keycode(event.keyCode, event.action == KeyEvent.ACTION_DOWN, event.metaState))
+                    return true
+                }
+                return super.dispatchKeyEvent(event)
+            }
+        }.apply {
+            isFocusableInTouchMode = true
             orientation = LinearLayout.VERTICAL
             addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(nav, LinearLayout.LayoutParams(-1, -2))
@@ -177,12 +200,6 @@ class ScreenViewerActivity : Activity(), ScreenViewerSession.Listener, SurfaceHo
             return
         }
         session = ScreenViewerSession(transport, IdentityKeyStore.getInstance(this).deviceId, deviceId, deviceName, scope, this).also { it.start() }
-    }
-
-    /** Back always closes this screen. (Spelled out so it can never fall through to "move the task to the background".) */
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        finish()
     }
 
     override fun onDestroy() {

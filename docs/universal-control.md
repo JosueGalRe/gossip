@@ -4,7 +4,7 @@ Use your Mac's mouse and keyboard on a paired Android phone or tablet. Push the 
 
 ## Requirements
 
-- **Mac:** Mando running, with **Accessibility** and **Input Monitoring** permission (see below)
+- **Mac:** Mando running, with permission to control the Mac and monitor input (see below)
 - **Android device:** [Shizuku running](setup-shizuku.md) and Mando allowed in it
 - **Connection:** the device must be **directly** connected to the Mac on the same network
   - a device shown with a **blue** icon (reachable only through another device) cannot be controlled
@@ -14,7 +14,7 @@ Use your Mac's mouse and keyboard on a paired Android phone or tablet. Push the 
 ## Set it up
 
 - grant the two Mac permissions
-  - **System Settings → Privacy & Security → Accessibility** and **Input Monitoring**: add or enable Mando
+  - in **System Settings → Privacy & Security**, allow Mando under **Device Control and Data Access** ([the name varies by macOS version](getting-started.md#mac-permissions)) and **Input Monitoring**
   - Mando's Settings pane has buttons that open both
   - if the permission is missing, **Arrange Devices…** shows a banner saying input capture is not running
 - on the Mac open **Settings… → Universal Control → Arrange Devices…**

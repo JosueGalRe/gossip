@@ -15,7 +15,8 @@ class TrackpadStatusTest {
 
     @Test fun `feature off and missing permission are explained`() {
         assertTrue(TrackpadStatus.problem("Mac", true, status("""{"enabled":false,"accessibility":true}"""))!!.contains("turned off"))
-        assertTrue(TrackpadStatus.problem("Mac", true, status("""{"enabled":true,"accessibility":false}"""))!!.contains("Accessibility"))
+        val prompt = TrackpadStatus.problem("Mac", true, status("""{"enabled":true,"accessibility":false}"""))!!
+        assertTrue(prompt.contains("Privacy & Security → Device Control and Data Access"))
     }
 
     @Test fun `not connected and unknown status are explained`() {

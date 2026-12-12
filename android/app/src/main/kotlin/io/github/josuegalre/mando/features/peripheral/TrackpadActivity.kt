@@ -55,7 +55,7 @@ import kotlin.math.hypot
 /**
  * Uses this phone as a Mac's trackpad and keyboard. One finger moves the pointer, a tap clicks, a two-finger tap
  * right-clicks, two fingers scroll; the keyboard button opens the soft keyboard and a row of keys covers Esc, Tab and
- * the arrows. The Mac has to opt in (Gossip → Settings → Phone as trackpad & keyboard) and grant Accessibility.
+ * the arrows. The Mac must enable “Phone as trackpad & keyboard” and allow Mando to control it.
  */
 class TrackpadActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

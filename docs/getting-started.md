@@ -27,7 +27,7 @@ For **Mando**, [build this fork](../README.md#getting-the-fork) on both platform
   - **Bluetooth** — to detect when your phone is nearby (Lock on leave)
   - **Location** — only so Mando can join a phone's Instant Hotspot automatically (a macOS rule for any app that joins Wi-Fi networks)
   - **Notifications** — to show mirrored phone notifications and low-battery alerts
-  - **Accessibility** — for using your phone as a trackpad and keyboard; [Universal Control](universal-control.md) also needs **Input Monitoring**
+  - **Device Control and Data Access** — for using your phone as a trackpad and keyboard. On macOS 26 or earlier, look for **Accessibility**; on [macOS 27.3 and later](https://developer.apple.com/news/?id=oqng0zjk), use **System & App Protection Override**. [Universal Control](universal-control.md) also needs **Input Monitoring**.
 - change any of them later in **System Settings → Privacy & Security**
 
 ## 2. Install the Android app
@@ -74,7 +74,7 @@ You can reopen setup later: on Android under **Settings → Devices & pairing**,
 
 ### Control your Mac from Mando
 
-On the Mac, enable **Phone as trackpad & keyboard** in Mando and grant Accessibility. On Android, tap the device name to change targets or **⋮** to edit that pairing. Tap **Trackpad** to move the pointer, or the keyboard key to start typing. Tap once to click, tap with two fingers to right-click, slide two fingers to scroll, or double-tap and hold to drag.
+On the Mac, enable **Phone as trackpad & keyboard** in Mando and [allow Mando to control your Mac](#mac-permissions) under **System Settings → Privacy & Security**. On Android, tap the device name to change targets or **⋮** to edit that pairing. Tap **Trackpad** to move the pointer, or the keyboard key to start typing. Tap once to click, tap with two fingers to right-click, slide two fingers to scroll, or double-tap and hold to drag.
 
 **Send files** offers the selected documents to that device over a direct connection. **Ring** changes to **Stop** while the device rings. **Pause sync** stops synchronization for all pairings. **Sync settings** controls what this phone shares, and **Permissions** shows which Android grants are missing.
 

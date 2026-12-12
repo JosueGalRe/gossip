@@ -91,16 +91,16 @@ Find your symptom, try the fixes in order. If nothing helps, see [Getting logs](
 
 - **Dragging to the edge does nothing**
   - the device card in **Arrange Devices…** must say **Ready**; if it says **Connecting…** or shows an error, fix that first
-  - a banner at the top of **Arrange Devices…** means input capture is not running — see "Accessibility looks on but Mando says it isn't" below
+  - a banner at the top of **Arrange Devices…** means input capture is not running — see "Mando still asks for permission to control the Mac" below
   - the device must be placed so one of its edges touches your Mac's screen, and you must push on the matching edge of the Mac
   - the device must be directly connected (green icon), with Shizuku running
 - **"Connecting…" then "device didn't respond"**
   - the device is running an older build without Universal Control — update it to the same release as the Mac
   - or Universal Control is switched off on the device (**Sync settings**)
   - or the device is not reachable directly
-- **Accessibility looks on but Mando says it isn't**
+- **Mando still asks for permission to control the Mac**
   - macOS ties the permission to the app's code signature, so after you replace the app with a differently signed build the switch can look on while the new app is not covered
-  - in **System Settings → Privacy & Security → Accessibility** (and **Input Monitoring**), select Mando, click **−** to remove it, reopen Mando, and add it again
+  - in **System Settings → Privacy & Security**, open **Device Control and Data Access** ([the name varies by macOS version](getting-started.md#mac-permissions)) and **Input Monitoring**. In each, remove Mando with **−**, reopen Mando, and add it again.
   - or reset it from Terminal, then reopen Mando and approve the prompts:
 
 ```bash

@@ -18,7 +18,8 @@ object TrackpadStatus {
             return "“Phone as trackpad & keyboard” is turned off on $macName. Turn it on in Mando → Settings on the Mac."
         }
         if (s["accessibility"]?.jsonPrimitive?.booleanOrNull == false) {
-            return "Mando on $macName needs the Accessibility permission: System Settings → Privacy & Security → Accessibility."
+            return "On $macName, allow Mando in System Settings → Privacy & Security → Device Control and Data Access. " +
+                "On macOS 27.3+, use System & App Protection Override. On macOS 26 or earlier, use Accessibility."
         }
         return null
     }

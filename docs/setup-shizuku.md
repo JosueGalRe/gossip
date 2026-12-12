@@ -1,24 +1,24 @@
 # Setting up Shizuku
 
-[Shizuku](https://shizuku.rikka.app/) is a free app that lets other apps use Android's powerful "shell" privileges without rooting your phone. Gossip uses it for a few features that Android does not allow a normal app to do.
+[Shizuku](https://shizuku.rikka.app/) is a free app that lets other apps use Android's powerful "shell" privileges without rooting your phone. Mando, the Android client of Gossip, uses it for a few features that Android does not allow a normal app to do.
 
-**Shizuku is heavily recommended.** Gossip runs without it, but without it you lose screen mirroring, Universal Control, Instant Hotspot on Android 16 and newer, and background clipboard reading — the features that set Gossip apart. Set it up once, and restart it after each reboot of the device.
+**Shizuku is heavily recommended.** Mando runs without it, but you lose screen mirroring, Universal Control, Instant Hotspot on Android 16 and newer, and background clipboard reading. Set it up once, and restart it after each reboot of the device.
 
 ## What needs Shizuku
 
-- **Screen mirroring** — Gossip starts a small bundled server (a pinned build of [scrcpy](https://github.com/Genymobile/scrcpy)) at shell level to capture the screen and inject input
-- **Universal Control** — Gossip creates a virtual mouse and keyboard on the device at shell level
+- **Screen mirroring** — Mando starts a small bundled server (a pinned build of [scrcpy](https://github.com/Genymobile/scrcpy)) at shell level to capture the screen and inject input
+- **Universal Control** — Mando creates a virtual mouse and keyboard on the device at shell level
 - **Instant Hotspot on Android 16 and newer** — Android 16 only lets privileged callers start tethering
-- **Background clipboard reading (optional)** — text only; without it clipboard sync still works while Gossip is in the foreground
+- **Background clipboard reading (optional)** — text only; without it clipboard sync still works while Mando is in the foreground
 
 Everything else — notification mirroring, Do Not Disturb sync, media control, lock on leave, find my device, battery sync, and Instant Hotspot on Android 10–15 — works **without** Shizuku.
 
 ## What Shizuku is (and isn't)
 
 - no root needed
-- it runs a small background service that Gossip talks to, after you give Gossip permission
+- it runs a small background service that Mando talks to after you give it permission
 - it must be restarted after every reboot of the device (unless the device is rooted)
-- it only does what the apps you authorise ask for — you can revoke Gossip in Shizuku's app list at any time
+- it only does what the apps you authorise ask for — you can revoke Mando in Shizuku's app list at any time
 
 ## 1. Install Shizuku
 
@@ -64,15 +64,14 @@ adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh
 
 - start Shizuku directly from its app; it can start on boot if you allow background execution
 
-## 4. Give Gossip permission
+## 4. Give Mando permission
 
-- open Gossip and use the **Shizuku (heavily recommended)** step in setup (or the matching row under **Settings → Permissions**)
-- when Shizuku asks whether to allow Gossip, choose **Allow**
-- Gossip tracks four states: Shizuku not installed, installed but not running, running but Gossip not allowed yet, and ready — the setup row shows which one you are in
+- open **Mando** and use **Permissions → Shizuku**
+- if Shizuku is off, start it first. When it asks whether to allow Mando, choose **Allow**
 
 ## 5. Check that it works
 
-- **Shizuku app:** it should say "Shizuku is running" and list Gossip as authorised
+- **Shizuku app:** it should say "Shizuku is running" and list Mando as authorised
 - **Mac:** open the device list and click **Mirror** next to the device — a mirror window should open
 - **Universal Control:** after placing the device in **Arrange Devices…** its card should show **Ready** (see [Universal Control](universal-control.md))
 
@@ -80,11 +79,11 @@ adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh
 
 - the phone or tablet forgets that Shizuku was started
 - open Shizuku and start it again (wireless debugging takes a few seconds; the adb method needs the computer)
-- Gossip reconnects on its own once Shizuku is back
+- Mando reconnects on its own once Shizuku is back
 
 ## Instant Hotspot without Shizuku (Android 10–15)
 
-- on Android 10–15 Instant Hotspot works without Shizuku, but Gossip needs one extra permission that only a computer can grant
+- on Android 10–15 Instant Hotspot works without Shizuku, but Mando needs one extra permission that only a computer can grant
 - with USB or wireless debugging on, run once:
 
 ```bash
@@ -125,5 +124,5 @@ adb shell pm grant dev.vmd1.gossip android.permission.WRITE_SECURE_SETTINGS
 - **Shizuku stops on its own** — try the USB tips in [If Shizuku keeps stopping](#if-shizuku-keeps-stopping), or the [auto-restart fork](#optional-a-community-fork-with-auto-restart)
 - **Wireless debugging turns itself off** — it needs Wi-Fi; some devices switch it off when they leave the network, so reconnect and start Shizuku again
 - **The pairing code prompt disappears** — open the pairing dialog in split-screen or a floating window so it stays on screen
-- **Gossip does not show up in Shizuku's authorised list** — open Gossip's Shizuku setup row so it requests permission
+- **Mando does not show up in Shizuku's authorised list** — open **Permissions → Shizuku** in Mando and tap **Allow**
 - **More fixes:** [Troubleshooting](troubleshooting.md)

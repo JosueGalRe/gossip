@@ -9,7 +9,7 @@ import android.widget.Toast
 import dev.vmd1.gossip.crypto.TrustedDevicesStore
 import dev.vmd1.gossip.transport.TransportManagerHolder
 
-/** The share-sheet target: "Gossip" in Share → pick one of your connected devices → the files are offered to it. */
+/** Share → Mando → pick a connected device. */
 class ShareToDeviceActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -17,7 +17,7 @@ class ShareToDeviceActivity : Activity() {
         val send = FileTransferHolder.sendUri
         val transport = TransportManagerHolder.instance
         if (uris.isEmpty() || send == null || transport == null) {
-            Toast.makeText(this, "Gossip is not running. Open the app and try again.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Open Mando and resume sync to send files.", Toast.LENGTH_LONG).show()
             finish(); return
         }
         val connected = transport.connectedDeviceIds.value

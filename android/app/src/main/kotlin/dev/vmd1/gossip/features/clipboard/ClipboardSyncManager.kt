@@ -213,12 +213,12 @@ class ClipboardSyncManager(
     private fun onRemoteText(valueJson: String) {
         val text = runCatching { guardLogic.incomingText(valueJson) }.getOrNull() ?: return
         history.record(text, remote = true) // before the write: the write fires our own clip listener, which would record it as local
-        clipboardManager.setPrimaryClip(ClipData.newPlainText("Gossip", text))
+        clipboardManager.setPrimaryClip(ClipData.newPlainText("Mando", text))
     }
 
     /** Puts a history entry back on the clipboard and publishes it (the guard drops it if it is already the current value). */
     fun copyFromHistory(text: String) {
-        clipboardManager.setPrimaryClip(ClipData.newPlainText("Gossip", text))
+        clipboardManager.setPrimaryClip(ClipData.newPlainText("Mando", text))
         lastObservedText = text
         history.record(text, remote = false)
         if (isEnabled()) publishText(text)
@@ -279,7 +279,7 @@ class ClipboardSyncManager(
             ClipboardPolicy.pruneCache(dir, keep = file) // only the image now on the clipboard is needed
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.clipboardprovider", file)
             context.grantUriPermission(context.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            clipboardManager.setPrimaryClip(ClipData.newUri(context.contentResolver, "Gossip", uri))
+            clipboardManager.setPrimaryClip(ClipData.newUri(context.contentResolver, "Mando", uri))
         }
     }
 }

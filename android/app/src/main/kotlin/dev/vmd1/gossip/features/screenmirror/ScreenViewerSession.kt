@@ -58,7 +58,7 @@ class ScreenViewerSession(
             val began = System.currentTimeMillis()
             while (!ended.get() && !connecting.get()) {
                 if (System.currentTimeMillis() - began > READY_TIMEOUT_MS) {
-                    return@launch finish("$deviceName didn't respond. Is Gossip updated there?", sendStop = true)
+                    return@launch finish("$deviceName didn't respond. Is Mando updated there?", sendStop = true)
                 }
                 send(MessageType.SCREEN_START) {
                     put("maxSize", JsonPrimitive(1600)); put("bitRate", JsonPrimitive(8_000_000))
@@ -95,8 +95,8 @@ class ScreenViewerSession(
             }
             MessageType.SCREEN_ERROR -> finish(
                 when (envelope.payload["reason"]?.jsonPrimitive?.contentOrNull) {
-                    "shizuku_unavailable" -> "Shizuku isn't running on $deviceName. Start it (it needs re-activating after every reboot) and allow Gossip."
-                    "feature_disabled" -> "Screen mirroring is turned off on $deviceName. Turn it on in Gossip's settings there."
+                    "shizuku_unavailable" -> "Start Shizuku on $deviceName after each reboot and allow Mando."
+                    "feature_disabled" -> "On $deviceName, open Mando → Sync settings and turn on screen mirroring."
                     "locked" -> "$deviceName is locked. Unlock it to open its apps."
                     "capture_failed" -> "$deviceName couldn't start screen capture. Check Shizuku and try again."
                     else -> "$deviceName couldn't start mirroring."

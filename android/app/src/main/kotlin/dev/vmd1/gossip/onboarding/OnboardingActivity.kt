@@ -12,7 +12,9 @@ import android.os.Bundle
 import android.os.IBinder
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
@@ -21,7 +23,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -31,13 +38,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import dev.vmd1.gossip.R
 import dev.vmd1.gossip.features.hotspot.HotspotToggleMechanism
 import dev.vmd1.gossip.features.hotspot.ShizukuManager
 import dev.vmd1.gossip.features.hotspot.TetherHelper
@@ -48,8 +59,10 @@ import dev.vmd1.gossip.protocol.DeviceType
 import dev.vmd1.gossip.protocol.detectDeviceType
 import dev.vmd1.gossip.service.SyncForegroundService
 import dev.vmd1.gossip.ui.MainActivity
+import dev.vmd1.gossip.ui.collectWhileBound
 import dev.vmd1.gossip.ui.isDeviceAdminActive
 import dev.vmd1.gossip.ui.isNotificationListenerEnabled
+import dev.vmd1.gossip.ui.nearbyPermissions
 import kotlinx.coroutines.launch
 
 /**
@@ -86,21 +99,13 @@ class OnboardingActivity : ComponentActivity() {
         }
 
     private var notificationAccessGranted by androidx.compose.runtime.mutableStateOf(false)
+    private var dndAccessGranted by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
 
         val myDeviceType = detectDeviceType(applicationContext)
-        deviceAdminActive = isDeviceAdminActive(this)
-        notificationAccessGranted = isNotificationListenerEnabled(this)
-        notificationPermissionGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        bluetoothPermissionGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT)
-                .all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
-        } else {
-            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        }
 
         // MainActivity hands off to onboarding *before* it starts the sync service on a fresh
         // install, so start it here too — without it nothing listens or advertises on the network
@@ -142,34 +147,34 @@ class OnboardingActivity : ComponentActivity() {
                         },
                         notificationPermissionGranted = { notificationPermissionGranted },
                         onRequestNotificationPermission = {
-                            requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
                         },
-                        dndAccessGranted = { boundService?.dndSyncManager()?.hasNotificationPolicyAccess() ?: false },
+                        dndAccessGranted = { dndAccessGranted },
                         onRequestDndAccess = {
                             boundService?.dndSyncManager()?.let { startActivity(it.requestPolicyAccessIntent()) }
                         },
                         bluetoothPermissionGranted = { bluetoothPermissionGranted },
-                        onRequestBluetoothPermission = {
-                            val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT)
-                            } else {
-                                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
-                            }
-                            requestBluetoothPermissions.launch(perms)
-                        },
+                        onRequestBluetoothPermission = { requestBluetoothPermissions.launch(nearbyPermissions()) },
                         deviceAdminActive = { deviceAdminActive },
                         onRequestDeviceAdmin = {
                             val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
                                 putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, LockOnLeaveManager.adminComponentName(this@OnboardingActivity))
                                 putExtra(
                                     DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                                    "Needed for Lock-on-Leave: lets Gossip lock this device's screen when a paired phone leaves Bluetooth range."
+                                    "Lets Mando lock this screen when a paired phone leaves Bluetooth range."
                                 )
                             }
                             requestDeviceAdmin.launch(intent)
                         },
-                        shizukuStateProvider = { boundService?.shizukuManager()?.state?.value },
-                        onRequestShizuku = { boundService?.shizukuManager()?.requestPermission() },
+                        shizukuState = (boundService?.shizukuManager()?.state).collectWhileBound(),
+                        onRequestShizuku = {
+                            val manager = boundService?.shizukuManager()
+                            if (manager?.state?.value == ShizukuManager.State.NOT_RUNNING) {
+                                packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")?.let(::startActivity)
+                            } else manager?.requestPermission()
+                        },
                         onProbeHotspotMechanisms = { onComplete ->
                             lifecycleScope.launch {
                                 val available = TetherHelper.probeMechanisms(applicationContext, boundService?.shizukuManager())
@@ -194,6 +199,10 @@ class OnboardingActivity : ComponentActivity() {
         // whenever this screen resumes — same rationale as MainActivity's DisposableEffect:
         // these only change via a round-trip through Settings/another activity.
         notificationAccessGranted = isNotificationListenerEnabled(this)
+        notificationPermissionGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        bluetoothPermissionGranted = nearbyPermissions().all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
+        dndAccessGranted = getSystemService(android.app.NotificationManager::class.java).isNotificationPolicyAccessGranted
         deviceAdminActive = isDeviceAdminActive(this)
     }
 
@@ -221,41 +230,39 @@ private fun OnboardingFlow(
     onRequestBluetoothPermission: () -> Unit,
     deviceAdminActive: () -> Boolean,
     onRequestDeviceAdmin: () -> Unit,
-    shizukuStateProvider: () -> ShizukuManager.State?,
+    shizukuState: ShizukuManager.State?,
     onRequestShizuku: () -> Unit,
     onProbeHotspotMechanisms: ((List<HotspotToggleMechanism>) -> Unit) -> Unit,
     onPersistPreferredMechanism: (String?) -> Unit,
     onFinish: () -> Unit
 ) {
-    var step by remember { mutableStateOf(OnboardingStep.OTHER_DEVICE) }
+    var step by rememberSaveable { mutableStateOf(OnboardingStep.OTHER_DEVICE) }
     // A completed pairing on the first step moves straight on to permissions.
     androidx.compose.runtime.LaunchedEffect(pairedTick) {
         if (pairedTick > 0 && step == OnboardingStep.OTHER_DEVICE) step = OnboardingStep.PERMISSIONS
     }
-    val steps = OnboardingStep.entries
+    val steps = OnboardingStep.entries.filter { it != OnboardingStep.HOTSPOT_TEST || myDeviceType == DeviceType.ANDROID_PHONE }
+    val index = steps.indexOf(step)
+    BackHandler(enabled = index > 0) { step = steps[index - 1] }
 
     Scaffold { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(painterResource(R.drawable.ic_tile_gossip), null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
+                Text("Mando", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                Text("${index + 1} / ${steps.size}", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             LinearProgressIndicator(
-                progress = { (steps.indexOf(step) + 1) / steps.size.toFloat() },
+                progress = { (index + 1) / steps.size.toFloat() },
                 modifier = Modifier.fillMaxWidth()
             )
-            Text("Set up Gossip", style = MaterialTheme.typography.headlineMedium)
-
-            // Cross-fade between steps rather than an instant cut, per `docs/design-system.md`'s
-            // motion guidance (a real state change — the user just tapped Continue/a permission
-            // changed — should read as the UI responding, not just re-rendering).
-            //
-            // The inner Column matters, not just style: AnimatedContent's content lambda isn't
-            // a ColumnScope, but every step composable below (OtherDeviceStep, PermissionsStep,
-            // etc.) emits several top-level children assuming Column semantics — without this
-            // wrapper they stack on top of each other instead of flowing vertically (found live
-            // on a real device: the wizard rendered as overlapping text/buttons).
             AnimatedContent(targetState = step, label = "onboarding_step") { targetStep ->
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     when (targetStep) {
                         OnboardingStep.OTHER_DEVICE -> OtherDeviceStep(
                             onScanQr = onScanQr,
@@ -275,7 +282,7 @@ private fun OnboardingFlow(
                             deviceAdminActive = deviceAdminActive(),
                             onRequestDeviceAdmin = onRequestDeviceAdmin,
                             myIsNonPhone = myDeviceType != DeviceType.ANDROID_PHONE,
-                            shizukuState = shizukuStateProvider(),
+                            shizukuState = shizukuState,
                             onRequestShizuku = onRequestShizuku,
                             // Only a phone can ever provide Instant Hotspot (see
                             // docs/ble-hotspot-protocol.md's "GATT roles") — the
@@ -305,16 +312,14 @@ private fun OnboardingFlow(
 
 @Composable
 private fun OtherDeviceStep(onScanQr: () -> Unit, onShowQr: () -> Unit, onContinue: () -> Unit) {
-    Text("Do you have another device to connect to?", style = MaterialTheme.typography.titleMedium)
+    Text("Connect your Mac", style = MaterialTheme.typography.headlineLarge)
     Text(
-        "Pair with your Mac or another Android device now, or skip and pair later from the " +
-            "home screen.",
-        style = MaterialTheme.typography.bodySmall
+        "Open Gossip on your Mac and choose Pair New Device. Scan the code here, then confirm on both screens.",
+        style = MaterialTheme.typography.bodyLarge
     )
-    Button(onClick = onScanQr) { Text("Scan a QR Code") }
-    OutlinedButton(onClick = onShowQr) { Text("Show My QR Code") }
+    Button(onClick = onScanQr, modifier = Modifier.fillMaxWidth()) { Text("Scan a QR code") }
+    OutlinedButton(onClick = onShowQr, modifier = Modifier.fillMaxWidth()) { Text("Show my QR code") }
     TextButton(onClick = onContinue) { Text("Skip for now") }
-    Button(onClick = onContinue) { Text("Continue") }
 }
 
 @Composable
@@ -335,20 +340,13 @@ private fun PermissionsStep(
     onRequestShizuku: () -> Unit,
     onContinue: () -> Unit
 ) {
-    Text("Grant a few permissions", style = MaterialTheme.typography.titleMedium)
-    Text(
-        "Each of these unlocks one feature. All are skippable — you can grant them later " +
-            "from the home screen.",
-        style = MaterialTheme.typography.bodySmall
-    )
+    Text("Choose what to share", style = MaterialTheme.typography.headlineMedium)
+    Text("Allow only what you use. You can change access later in Permissions.")
 
     if (!notificationPermissionGranted) {
         PermissionRow(
             "Post notifications",
-            "Lets Gossip show its own sync-status notification, and — separately from " +
-                "notification mirroring access below — lets a paired device's mirrored " +
-                "notifications actually display here. Without this, mirrored notifications " +
-                "are silently dropped by the system with no error.",
+            "Show sync status, alerts and notifications from paired devices.",
             onRequestNotificationPermission
         )
     }
@@ -381,24 +379,24 @@ private fun PermissionsStep(
             onRequestDeviceAdmin
         )
     }
-    if (shizukuState != null && shizukuState != ShizukuManager.State.CONNECTED) {
+    if (shizukuState == ShizukuManager.State.NOT_RUNNING || shizukuState == ShizukuManager.State.NOT_CONNECTED) {
         PermissionRow(
-            "Shizuku (heavily recommended)",
-            "Needed for screen mirroring, Universal Control, Instant Hotspot on newer Android " +
-                "versions and background clipboard sync. You can skip it — everything else works without it.",
+            if (shizukuState == ShizukuManager.State.NOT_RUNNING) "Start Shizuku" else "Allow Shizuku",
+            "Enable background clipboard sync, mirroring and Universal Control.",
             onRequestShizuku
         )
     }
 
-    Button(onClick = onContinue) { Text("Continue") }
+    Button(onClick = onContinue, modifier = Modifier.fillMaxWidth()) { Text("Continue") }
 }
 
 @Composable
 private fun PermissionRow(title: String, description: String, onGrant: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyMedium)
-        Text(description, style = MaterialTheme.typography.bodySmall)
-        Row { Button(onClick = onGrant) { Text("Grant") } }
+    Surface(onClick = onGrant, shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -411,12 +409,10 @@ private fun HotspotTestStep(
     var probed by remember { mutableStateOf(false) }
     var available by remember { mutableStateOf<List<HotspotToggleMechanism>>(emptyList()) }
 
-    Text("Test Instant Hotspot", style = MaterialTheme.typography.titleMedium)
+    Text("Instant Hotspot", style = MaterialTheme.typography.headlineMedium)
     Text(
-        "Gossip can turn on this phone's hotspot for a paired device automatically. " +
-            "Which method works varies by phone and Android version — this checks once so " +
-            "it doesn't have to guess later.",
-        style = MaterialTheme.typography.bodySmall
+        "Check how paired devices can start this phone’s hotspot. Sharing stays off until you enable it.",
+        style = MaterialTheme.typography.bodyLarge
     )
 
     if (!probed) {
@@ -426,7 +422,7 @@ private fun HotspotTestStep(
                 onPersistPreferredMechanism(result.firstOrNull()?.id)
                 probed = true
             }
-        }) { Text("Test Hotspot Methods") }
+        }) { Text("Check compatibility") }
         TextButton(onClick = onContinue) { Text("Skip for now") }
     } else {
         Text(
@@ -435,7 +431,7 @@ private fun HotspotTestStep(
                     "above (or install Shizuku) and try again from Settings later."
             } else {
                 "Found ${available.size} working method(s): ${available.joinToString { it.id }}. " +
-                    "Gossip will use ${available.first().id} by default."
+                    "Mando will use ${available.first().id} by default."
             },
             style = MaterialTheme.typography.bodySmall
         )
@@ -445,11 +441,10 @@ private fun HotspotTestStep(
 
 @Composable
 private fun DoneStep(onFinish: () -> Unit) {
-    Text("You're all set", style = MaterialTheme.typography.titleMedium)
+    Text("Ready to go", style = MaterialTheme.typography.headlineLarge)
     Text(
-        "You can re-run this setup anytime from the home screen if you grant permissions " +
-            "later or get a new device.",
-        style = MaterialTheme.typography.bodySmall
+        "Choose your device on the home screen. Tap the trackpad to move the pointer or the keyboard to type.",
+        style = MaterialTheme.typography.bodyLarge
     )
-    Button(onClick = onFinish) { Text("Finish") }
+    Button(onClick = onFinish, modifier = Modifier.fillMaxWidth()) { Text("Open Mando") }
 }

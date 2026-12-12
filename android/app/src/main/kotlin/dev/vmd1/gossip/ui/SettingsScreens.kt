@@ -1,25 +1,43 @@
 package dev.vmd1.gossip.ui
 
+import android.app.StatusBarManager
+import android.content.ComponentName
 import android.content.Intent
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,35 +53,37 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import dev.vmd1.gossip.BuildConfig
+import dev.vmd1.gossip.R
 import dev.vmd1.gossip.features.clipboard.ClipboardHistoryStore
 import dev.vmd1.gossip.features.notifications.NotificationForwardSettings
 import dev.vmd1.gossip.features.settings.Feature
 import dev.vmd1.gossip.features.settings.FeatureSettings
+import dev.vmd1.gossip.service.GossipControl
+import dev.vmd1.gossip.service.GossipTileService
+import dev.vmd1.gossip.ui.theme.Accent
+import dev.vmd1.gossip.ui.theme.ThemeSettings
+import dev.vmd1.gossip.ui.theme.warningInk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** The Settings menu and its sub-pages. [parent] is where Back goes (null = back to the home screen). */
-enum class SettingsPage(val parent: SettingsPage?) {
-    ROOT(null),
-    DEVICES(ROOT),
-    NOTIFICATIONS(ROOT),
-    NOTIFICATION_APPS(NOTIFICATIONS),
-    FEATURES(ROOT),
-    RELAY(ROOT),
-    HOTSPOT(FEATURES),
-    CLIPBOARD_HISTORY(FEATURES),
-    /** The same page opened from the home screen's button, so Back returns home rather than to Features. */
-    CLIPBOARD_HOME(null),
-    MESSAGES(FEATURES),
-    PERMISSIONS(ROOT)
+enum class SettingsPage {
+    ROOT, DEVICES, NOTIFICATIONS, NOTIFICATION_APPS, FEATURES, RELAY, HOTSPOT, CLIPBOARD_HISTORY, MESSAGES, PERMISSIONS
 }
 
 /** Shared chrome for every Settings page: a back arrow + title, then [content]. Set [scroll] to
@@ -76,58 +96,130 @@ fun SettingsPageScaffold(
     content: @Composable ColumnScope.() -> Unit
 ) {
     Scaffold { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        Box(Modifier.fillMaxSize().padding(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 600.dp).fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                    Text(title, style = MaterialTheme.typography.headlineSmall)
                 }
-                Text(title, style = MaterialTheme.typography.headlineSmall)
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                        .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    content = content
+                )
             }
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                content = content
-            )
         }
     }
 }
 
-/** A tappable card that opens a sub-page: title, one-line summary, chevron. */
+@Composable
+internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface) {
+        Column(content = content)
+    }
+}
+
 @Composable
 fun SettingsMenuRow(title: String, subtitle: String, onClick: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
-/** Why a background sync can stop, with the fix for each: battery optimisation (and Samsung's own sleeping-apps list) and
- *  Shizuku not running. Shown at the top of Settings → Features. */
 @Composable
-fun ColumnScope.BackgroundHealthContent() {
+private fun SettingSwitch(
+    title: String, detail: String, checked: Boolean, onChecked: (Boolean) -> Unit, onConfigure: (() -> Unit)? = null
+) {
+    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (onConfigure != null) {
+            IconButton(onClick = onConfigure) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "$title settings")
+            }
+        }
+        Switch(checked, onChecked, modifier = Modifier.semantics { contentDescription = title })
+    }
+}
+
+@Composable
+internal fun AppSettings(control: GossipControl, onOpen: (SettingsPage) -> Unit) {
     val context = LocalContext.current
-    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    val quiet by control.quiet.collectAsState()
+    val macControls by control.macControls.collectAsState()
+    val phoneFiles by control.phoneFiles.collectAsState()
+    val themes = ThemeSettings.getInstance(context)
+    val accent by themes.accent.collectAsState()
+    SettingsGroup {
+        Text("Theme · ${accent.label}", Modifier.padding(start = 18.dp, top = 14.dp), style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly) {
+            Accent.entries.forEach { option ->
+                val brush = if (option == Accent.SYSTEM) {
+                    Brush.sweepGradient(listOf(Accent.MINT.color, Accent.BLUE.color, Accent.PURPLE.color, Accent.ORANGE.color, Accent.MINT.color))
+                } else SolidColor(option.color)
+                Box(Modifier.size(48.dp).selectable(option == accent, role = Role.RadioButton) { themes.setAccent(option) }
+                    .semantics { contentDescription = "${option.label} theme" }.padding(5.dp)
+                    .then(if (option == accent) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
+                    .padding(4.dp).background(brush, CircleShape), contentAlignment = Alignment.Center) {
+                    if (option == accent) Icon(Icons.Default.Check, null, Modifier.size(18.dp), tint = option.ink)
+                }
+            }
+        }
+    }
+    SettingsGroup {
+        SettingsMenuRow("Devices & pairing", "Scan or show a QR code, run setup again") { onOpen(SettingsPage.DEVICES) }
+        SettingsMenuRow("Sync settings", "Choose what this device shares") { onOpen(SettingsPage.FEATURES) }
+        SettingsMenuRow("Permissions", "Review access and background activity") { onOpen(SettingsPage.PERMISSIONS) }
+        SettingsMenuRow("Relay", "Connect across different networks") { onOpen(SettingsPage.RELAY) }
+    }
+    SettingsGroup {
+        SettingSwitch("Quiet notification", "Hide the sync icon from the status bar", quiet, control::setQuiet)
+        SettingSwitch("Mac controls", "Show media and volume keys in the notification shade", macControls, control::setMacControls)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            SettingSwitch("Files on your Mac", "Browse shared storage in Finder, read-only", phoneFiles, { on ->
+                control.setPhoneFiles(on)
+                if (on && !android.os.Environment.isExternalStorageManager()) {
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            android.net.Uri.parse("package:${context.packageName}")))
+                    }.onFailure {
+                        android.widget.Toast.makeText(context, "Allow all files access in Android settings", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            })
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            SettingsMenuRow("Quick Settings tile", "Pause or resume sync from Quick Settings") {
+                context.getSystemService(StatusBarManager::class.java)?.requestAddTileService(
+                    ComponentName(context, GossipTileService::class.java), context.getString(R.string.app_name),
+                    android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_tile_gossip), context.mainExecutor
+                ) { }
+            }
+        }
+    }
+    Text("Mando ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth(),
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+}
+
+@Composable
+private fun BackgroundHealthContent() {
+    val context = LocalContext.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var exempt by remember { mutableStateOf(BackgroundHealth.isBatteryExempt(context)) }
     androidx.compose.runtime.DisposableEffect(lifecycle) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, e ->
@@ -136,34 +228,19 @@ fun ColumnScope.BackgroundHealthContent() {
         lifecycle.lifecycle.addObserver(observer)
         onDispose { lifecycle.lifecycle.removeObserver(observer) }
     }
-    val shizuku = remember { dev.vmd1.gossip.features.hotspot.ShizukuManager.current }
-    val shizukuState = shizuku?.state?.collectAsState()?.value
-    Text("Keeping Gossip running", style = MaterialTheme.typography.titleMedium)
-    Text(
-        if (exempt) "Battery optimisation is off for Gossip, so Android won't put it to sleep."
-        else "Android may put Gossip to sleep to save battery, which stops syncing until you open it again.",
-        style = MaterialTheme.typography.bodySmall
-    )
     if (!exempt) {
-        TextButton(onClick = { BackgroundHealth.requestBatteryExemption(context) }) { Text("Allow Gossip to run in the background") }
+        SettingsGroup {
+            SettingsMenuRow("Background activity", "Allow Mando to sync while the screen is off") {
+                BackgroundHealth.requestBatteryExemption(context)
+            }
+        }
     }
     if (BackgroundHealth.isSamsung()) {
         Text(
-            "Samsung also has its own list: Settings → Battery → Background usage limits. Make sure Gossip is not under \"Sleeping apps\" or \"Deep sleeping apps\".",
+            "In Battery → Background usage limits, keep Mando out of Sleeping apps and Deep sleeping apps.",
             style = MaterialTheme.typography.bodySmall
         )
         TextButton(onClick = { BackgroundHealth.openBatterySettings(context) }) { Text("Open battery settings") }
-    }
-    val shizukuText = when (shizukuState) {
-        dev.vmd1.gossip.features.hotspot.ShizukuManager.State.CONNECTED -> "Shizuku is running and Gossip is allowed to use it."
-        dev.vmd1.gossip.features.hotspot.ShizukuManager.State.NOT_CONNECTED -> "Shizuku is running, but Gossip hasn't been allowed to use it yet."
-        dev.vmd1.gossip.features.hotspot.ShizukuManager.State.NOT_RUNNING -> "Shizuku isn't running. Start it (it needs starting again after every reboot); screen mirroring and Universal Control need it."
-        dev.vmd1.gossip.features.hotspot.ShizukuManager.State.NOT_AVAILABLE -> "Shizuku isn't installed. Screen mirroring and Universal Control need it."
-        null -> "Shizuku status isn't available until Gossip's sync service is running."
-    }
-    Text(shizukuText, style = MaterialTheme.typography.bodySmall)
-    if (shizukuState == dev.vmd1.gossip.features.hotspot.ShizukuManager.State.NOT_CONNECTED) {
-        TextButton(onClick = { shizuku?.requestPermission() }) { Text("Allow Shizuku access") }
     }
 }
 
@@ -183,59 +260,59 @@ fun ColumnScope.FeatureTogglesContent(
     val historyOn by history.enabled.collectAsState()
     val screenOff = remember { dev.vmd1.gossip.features.screenmirror.ScreenOffMirrorSettings.getInstance(context) }
     val screenOffOn by screenOff.enabled.collectAsState()
-    BackgroundHealthContent()
+    var confirmDisable by rememberSaveable { mutableStateOf(false) }
     Text(
-        "Turning a feature off stops this device from sending or receiving it at all. " +
-            "Your other devices keep their own settings. The ⋮ button opens a feature's own settings.",
-        style = MaterialTheme.typography.bodySmall
+        "These switches apply to this device across all pairings.",
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
     )
     @Composable
-    fun FeatureRow(title: String, detail: String, checked: Boolean, onChecked: (Boolean) -> Unit, configure: SettingsPage?) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge)
-                Text(detail, style = MaterialTheme.typography.bodySmall)
+    fun FeatureRow(feature: Feature, page: SettingsPage? = null) {
+        SettingSwitch(feature.title, feature.detail, feature !in disabled, { settings.setEnabled(feature, it) },
+            if (page != null) ({ onConfigure(page) }) else null)
+    }
+    Text("Sharing", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    SettingsGroup {
+        FeatureRow(Feature.CLIPBOARD)
+        SettingSwitch("Clipboard history", "Keep copies and favorites on this device only.", historyOn, {
+            if (it || history.entries.value.isEmpty()) history.setEnabled(it) else confirmDisable = true
+        }) { onConfigure(SettingsPage.CLIPBOARD_HISTORY) }
+        FeatureRow(Feature.NOTIFICATIONS, if (isPhone) SettingsPage.NOTIFICATIONS else null)
+        if (isPhone) {
+            SettingSwitch("Messages", "Let your paired Mac read and send SMS.", messagesOn, messages::setEnabled) {
+                onConfigure(SettingsPage.MESSAGES)
             }
-            if (configure != null) {
-                IconButton(onClick = { onConfigure(configure) }) {
-                    Icon(androidx.compose.material.icons.Icons.Default.MoreVert, contentDescription = "$title settings")
-                }
-            }
-            Switch(checked = checked, onCheckedChange = onChecked)
+        }
+        FeatureRow(Feature.DND)
+        FeatureRow(Feature.BATTERY)
+    }
+    Text("Remote control", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    SettingsGroup {
+        FeatureRow(Feature.MEDIA)
+        FeatureRow(Feature.UNIVERSAL_CONTROL)
+        FeatureRow(Feature.SCREEN_MIRRORING)
+        SettingSwitch("Screen-off mirroring", "Keep this screen dark while mirrored. It locks again when mirroring ends.",
+            screenOffOn, screenOff::setEnabled)
+        if (isPhone) {
+            val whileLocked by settings.appWindowsWhileLocked.collectAsState()
+            SettingSwitch("Mirror apps while locked", "Let paired devices open apps even when this phone is locked.",
+                whileLocked, settings::setAppWindowsWhileLocked)
         }
     }
-    for (feature in Feature.values()) {
-        if (feature == Feature.HOTSPOT && !isPhone) continue
-        FeatureRow(
-            feature.title, feature.detail, feature !in disabled, { settings.setEnabled(feature, it) },
-            if (feature == Feature.HOTSPOT) SettingsPage.HOTSPOT else null
+    Text("Nearby & security", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    SettingsGroup {
+        FeatureRow(Feature.FIND_DEVICE)
+        FeatureRow(Feature.LOCK_ON_LEAVE)
+        if (isPhone) FeatureRow(Feature.HOTSPOT, SettingsPage.HOTSPOT)
+    }
+    if (confirmDisable) {
+        AlertDialog(
+            onDismissRequest = { confirmDisable = false },
+            title = { Text("Turn off history?") },
+            text = { Text("All saved copies, including favorites, will be deleted from this device.") },
+            confirmButton = { TextButton(onClick = { history.setEnabled(false); confirmDisable = false }) { Text("Delete and turn off") } },
+            dismissButton = { TextButton(onClick = { confirmDisable = false }) { Text("Cancel") } }
         )
     }
-    FeatureRow(
-        "Screen-off mirroring",
-        "Keep this screen dark while it's mirrored (needs Shizuku). It sleeps and locks again when mirroring ends.",
-        screenOffOn, { screenOff.setEnabled(it) }, null
-    )
-    if (isPhone) {
-        val whileLocked by settings.appWindowsWhileLocked.collectAsState()
-        FeatureRow(
-            "Mirror apps while locked",
-            "Let paired devices open this phone's apps as windows even while it is locked. Off keeps a locked phone closed.",
-            whileLocked, { settings.setAppWindowsWhileLocked(it) }, null
-        )
-        FeatureRow(
-            "Messages", "Let your paired Mac read and send this phone's text messages (SMS).",
-            messagesOn, { messages.setEnabled(it) }, SettingsPage.MESSAGES
-        )
-    }
-    FeatureRow(
-        "Clipboard history", "Keep a searchable, pinnable history of what you copied, on this device only.",
-        historyOn, { history.setEnabled(it) }, SettingsPage.CLIPBOARD_HISTORY
-    )
 }
 
 private data class AppEntry(val packageName: String, val label: String)
@@ -320,61 +397,101 @@ private fun AppIcon(packageName: String) {
     }
 }
 
-/** Settings → Clipboard history: the on/off switch, search, copy back, pin, delete and clear. Device-local only. */
+private enum class HistoryFilter(val title: String) { ALL("All"), IMAGES("Images"), FAVORITES("Favorites") }
+
 @Composable
 fun ColumnScope.ClipboardHistoryContent(onCopy: (dev.vmd1.gossip.features.clipboard.ClipboardHistoryEntry) -> Unit) {
     val store = ClipboardHistoryStore.getInstance(LocalContext.current)
     val enabled by store.enabled.collectAsState()
     val entries by store.entries.collectAsState()
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(HistoryFilter.ALL) }
     var confirmClear by remember { mutableStateOf(false) }
 
-    Text(
-        "Stored only on this device, never sent to other devices or the relay. Turning it off on the Features page deletes it.",
-        style = MaterialTheme.typography.bodySmall
-    )
-    if (!enabled) return
+    if (!enabled) {
+        Text("History is off. Turn it on to keep future copies on this device.")
+        androidx.compose.material3.Button(onClick = { store.setEnabled(true) }) { Text("Turn on history") }
+        return
+    }
     OutlinedTextField(
-        value = query, onValueChange = { query = it }, label = { Text("Search") },
+        value = query, onValueChange = { query = it }, placeholder = { Text("Search clipboard") },
+        leadingIcon = { Icon(Icons.Default.Search, null) }, shape = RoundedCornerShape(20.dp),
         singleLine = true, modifier = Modifier.fillMaxWidth()
     )
-    val shown = remember(entries, query) { store.filtered(query) }
-    LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        HistoryFilter.entries.forEach { option ->
+            FilterChip(selected = filter == option, onClick = { filter = option }, label = { Text(option.title) })
+        }
+    }
+    val shown = remember(entries, query, filter) {
+        val matches = store.filtered(query)
+        when (filter) {
+            HistoryFilter.ALL -> matches
+            HistoryFilter.IMAGES -> matches.filter { it.isImage }
+            HistoryFilter.FAVORITES -> matches.filter { it.pinned }
+        }
+    }
+    LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (shown.isEmpty()) item {
+            Text(when {
+                entries.isEmpty() -> "Text and images you copy will appear here."
+                query.isNotBlank() -> "No matches"
+                filter == HistoryFilter.FAVORITES -> "Tap the star on a copy to save a favorite."
+                else -> "No images yet"
+            }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         items(shown, key = { it.id }) { entry ->
-            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f).clickable { onCopy(entry) }) {
-                    val thumb = remember(entry.id) {
-                        if (entry.isImage) store.imageBytes(entry)?.let { runCatching { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 })?.asImageBitmap() }.getOrNull() } else null
-                    }
-                    if (thumb != null) {
-                        Image(bitmap = thumb, contentDescription = entry.text, modifier = Modifier.size(width = 160.dp, height = 90.dp))
-                    } else {
-                        Text(entry.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    }
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+                .clickable(onClickLabel = "Copy") { onCopy(entry) }.padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (entry.isImage) {
+                        val thumb by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null) {
+                            value = withContext(Dispatchers.IO) {
+                                store.imageBytes(entry)?.let { bytes ->
+                                    val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
+                                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+                                }
+                            }
+                        }
+                        Box(Modifier.size(width = 160.dp, height = 96.dp).clip(RoundedCornerShape(12.dp))) {
+                            val image = thumb
+                            if (image == null) Text(entry.text) else Image(image, entry.text, Modifier.fillMaxSize())
+                        }
+                    } else Text(entry.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Text(
                         (if (entry.remote) "From another device · " else "") +
                             android.text.format.DateUtils.getRelativeTimeSpanString(entry.date),
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                TextButton(onClick = { store.togglePin(entry.id) }) { Text(if (entry.pinned) "Unpin" else "Pin") }
-                TextButton(onClick = { store.remove(entry.id) }) { Text("Delete") }
+                IconButton(onClick = { store.togglePin(entry.id) }) {
+                    Icon(if (entry.pinned) Icons.Default.Star else Icons.Default.StarBorder,
+                        if (entry.pinned) "Remove from favorites" else "Add to favorites", tint = MaterialTheme.colorScheme.primary)
+                }
+                IconButton(onClick = { store.remove(entry.id) }) {
+                    Icon(Icons.Default.DeleteOutline, "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }
-    TextButton(onClick = { confirmClear = true }, enabled = entries.isNotEmpty()) { Text("Clear all (${entries.size})") }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Saved on this device", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = { confirmClear = true }, enabled = entries.isNotEmpty()) { Text("Clear all (${entries.size})") }
+    }
     if (confirmClear) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("Delete all clipboard history?") },
-            text = { Text("This includes pinned items.") },
+            text = { Text("This includes favorites.") },
             confirmButton = { TextButton(onClick = { store.clear(); confirmClear = false }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } }
         )
     }
 }
 
-/** Settings → Messages (opened from the ⋮ on the Features page): permissions and status. The on/off switch is on the Features page. */
+/** Messages permissions and status. The switch lives in Sync settings. */
 @Composable
 fun ColumnScope.MessagesSettingsContent() {
     val context = LocalContext.current
@@ -396,9 +513,9 @@ fun ColumnScope.MessagesSettingsContent() {
         style = MaterialTheme.typography.bodySmall
     )
     if (!enabled) {
-        Text("Messages is switched off on the Features page.", style = MaterialTheme.typography.bodyMedium)
+        Text("Messages is off in Sync settings.", style = MaterialTheme.typography.bodyMedium)
     } else if (!granted) {
-        Text("Gossip needs permission to read and send SMS (and to read contacts so names show).", style = MaterialTheme.typography.bodyMedium)
+        Text("Allow Mando to read and send SMS and show contact names.", style = MaterialTheme.typography.bodyMedium)
         androidx.compose.material3.Button(onClick = { launcher.launch(permissions) }) { Text("Grant permissions") }
     } else {
         Text("Ready. Open Messages from the Gossip menu on your Mac.", style = MaterialTheme.typography.bodyMedium)
@@ -419,36 +536,30 @@ data class PermissionItem(
 /** Settings → Permissions as a checklist: every item with its state, the missing ones with their button. */
 @Composable
 fun ColumnScope.PermissionChecklist(items: List<PermissionItem>) {
-    val missing = items.count { !it.granted }
-    Text(
-        if (missing == 0) "Everything Gossip needs is allowed." else "$missing ${if (missing == 1) "thing" else "things"} to allow.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
-        Column {
-            items.forEachIndexed { index, item ->
-                if (index > 0) androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        item.icon,
-                        contentDescription = null,
-                        tint = if (item.granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                        Text(item.title, style = MaterialTheme.typography.titleSmall)
-                        Text(item.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Allow access for the features you use.", style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    SettingsGroup {
+        items.sortedBy { it.granted || it.onEnable == null }.forEachIndexed { index, item ->
+            if (index > 0) androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(item.icon, contentDescription = null,
+                    tint = when {
+                        item.granted -> MaterialTheme.colorScheme.primary
+                        item.onEnable != null -> warningInk
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
-                    when {
-                        item.granted -> Text("Allowed", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                        item.onEnable != null -> androidx.compose.material3.FilledTonalButton(onClick = item.onEnable) { Text(item.actionLabel) }
-                        else -> Text("Unavailable", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                )
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                    Text(item.title, style = MaterialTheme.typography.titleSmall)
+                    Text(item.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                when {
+                    item.granted -> Text("Allowed", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    item.onEnable != null -> androidx.compose.material3.FilledTonalButton(onClick = item.onEnable) { Text(item.actionLabel) }
+                    else -> Text("Unavailable", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
     }
+    BackgroundHealthContent()
 }

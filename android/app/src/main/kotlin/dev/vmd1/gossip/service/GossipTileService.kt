@@ -46,7 +46,7 @@ class GossipTileService : TileService() {
         val tile = qsTile ?: return
         val status = GossipControl.getInstance(this).status.value
         tile.state = if (status.paused || !status.connected) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
-        tile.label = status.deviceName ?: "Gossip"
+        tile.label = status.deviceName ?: getString(R.string.app_name)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) tile.subtitle = status.summary
         tile.icon = Icon.createWithResource(this, R.drawable.ic_tile_gossip)
         tile.updateTile()

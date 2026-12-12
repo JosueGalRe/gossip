@@ -164,13 +164,13 @@ class ScreenViewerActivity : Activity(), ScreenViewerSession.Listener, SurfaceHo
         surfaceView.setOnTouchListener { v, e -> onTouch(v, e) }
 
         val problem = when {
-            deviceId == null || transport == null -> "Gossip isn't running."
+            deviceId == null || transport == null -> "Mando isn't running."
             !FeatureSettings.getInstance(this).isEnabled(Feature.SCREEN_MIRRORING) -> "Screen mirroring is turned off in Settings."
             transport.isRelayed(deviceId) -> "$deviceName is connected through the relay. Screen mirroring needs the same network."
             else -> null
         }
         if (problem != null || deviceId == null || transport == null) {
-            Toast.makeText(this, problem ?: "Gossip isn't running.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, problem ?: "Mando isn't running.", Toast.LENGTH_LONG).show()
             finishedByUs = true
             finish()
             return

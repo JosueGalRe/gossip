@@ -383,7 +383,7 @@ class SyncForegroundService : Service() {
             scope = serviceScope,
             send = { envelope, raw -> if (raw == null) transportManager.send(envelope) else transportManager.send(envelope, raw) },
             isEnabled = { GossipControl.getInstance(applicationContext).phoneFiles.value },
-            hasAccess = { android.os.Environment.isExternalStorageManager() },
+            hasAccess = { Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && android.os.Environment.isExternalStorageManager() },
             root = { android.os.Environment.getExternalStorageDirectory() },
         ).register(messageRouter)
         registerReceiver(
@@ -618,7 +618,7 @@ class SyncForegroundService : Service() {
         }
         val builder = NotificationCompat.Builder(this, REMOTE_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_view)
-            .setContentTitle("Gossip: remote access active")
+            .setContentTitle("Mando: remote access active")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setCategory(NotificationCompat.CATEGORY_STATUS)
@@ -646,7 +646,7 @@ class SyncForegroundService : Service() {
         )
         val n = NotificationCompat.Builder(this, RING_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("Gossip is ringing this device")
+            .setContentTitle("Mando is ringing this device")
             .setContentText("A paired device asked this one to ring.")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -952,7 +952,7 @@ class SyncForegroundService : Service() {
                 NotificationChannel(CHANNEL_ID, getString(R.string.sync_notification_channel), NotificationManager.IMPORTANCE_LOW)
             )
             manager.createNotificationChannel(
-                NotificationChannel(QUIET_CHANNEL_ID, "Gossip status (quiet)", NotificationManager.IMPORTANCE_MIN)
+                NotificationChannel(QUIET_CHANNEL_ID, "Mando status (quiet)", NotificationManager.IMPORTANCE_MIN)
             )
         }
         return if (quiet) QUIET_CHANNEL_ID else CHANNEL_ID

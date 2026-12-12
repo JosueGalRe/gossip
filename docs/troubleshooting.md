@@ -6,7 +6,7 @@ Find your symptom, try the fixes in order. If nothing helps, see [Getting logs](
 
 - **Check the basics**
   - both devices are on the **same Wi-Fi or LAN** (not a guest network, not mobile data)
-  - Gossip is running on both (the Mac icon is in the menu bar; Android shows a sync notification)
+  - Gossip is running on the Mac (menu bar) and sync is active in Mando on Android
   - Wi-Fi is on, and a VPN is not routing local traffic elsewhere
 - **Router blocks device-to-device traffic**
   - "client isolation", "AP isolation" and most guest networks stop devices talking to each other, and also block discovery
@@ -32,18 +32,18 @@ Find your symptom, try the fixes in order. If nothing helps, see [Getting logs](
 
 ## The Android side stops syncing in the background
 
-- Gossip runs as a foreground service; some phones kill background apps aggressively
-- set Gossip to **Unrestricted** battery use (usually **Settings → Apps → Gossip → Battery**) and turn off "put unused apps to sleep" for it
+- Mando runs as a foreground service; some phones kill background apps aggressively
+- set Mando to **Unrestricted** battery use (usually **Settings → Apps → Mando → Battery**) and turn off "put unused apps to sleep" for it
   - the wording and place differ by manufacturer — [dontkillmyapp.com](https://dontkillmyapp.com/) lists the steps for each brand
-- keep the persistent Gossip notification enabled; hiding it can let the system stop the service
+- keep the persistent Mando notification enabled; hiding it can let the system stop the service
 
 ## Notifications
 
 - **Phone notifications don't show on the Mac**
-  - Android: grant **Notification access** to Gossip (**Settings → Notifications** in Gossip) and allow **Post notifications**
+  - Android: open **Permissions** in Mando and grant **Notification access** and **Show notifications**
   - check the app you expect is in the forwarded list (**Settings → Notifications → Forwarded apps**)
   - Mac: click **Open Notification Settings…** in Gossip and allow notifications for Gossip
-  - make sure **Notifications** is on in **Settings → Features** on both devices
+  - enable **Notifications** in **Sync settings** on Android and **Settings → Features** on the Mac
 - **Replies don't send**
   - the original app has to be able to reply from a notification; if its notification has no reply field on the phone, Gossip cannot add one
 - **Notifications are dropped silently**
@@ -51,10 +51,10 @@ Find your symptom, try the fixes in order. If nothing helps, see [Getting logs](
 
 ## Clipboard
 
-- **Text syncs but not while Gossip is in the background (Android)**
+- **Text syncs but not while Mando is in the background (Android)**
   - Android only lets the foreground app read the clipboard; the optional background reader needs [Shizuku](setup-shizuku.md) (text only)
 - **Nothing syncs**
-  - check **Clipboard** is on in **Settings → Features** on both devices
+  - enable **Clipboard** in **Sync settings** on Android and **Settings → Features** on the Mac
   - text and images (as PNG) sync
 
 ## Do Not Disturb sync
@@ -72,7 +72,7 @@ Find your symptom, try the fixes in order. If nothing helps, see [Getting logs](
 
 ## Instant Hotspot
 
-- **Android 16 and newer:** [Shizuku](setup-shizuku.md) must be running and Gossip allowed in it
+- **Android 16 and newer:** [Shizuku](setup-shizuku.md) must be running and Mando allowed in it
 - **Android 10–15:** run `adb shell pm grant dev.vmd1.gossip android.permission.WRITE_SECURE_SETTINGS` once (see [Setting up Shizuku](setup-shizuku.md#instant-hotspot-without-shizuku-android-1015))
 - run **Test Hotspot Methods** (setup screen, or **Settings → Instant Hotspot** on the phone) to see which method works on your phone
 - the Mac needs **Location Services** allowed for Gossip so it can join the hotspot automatically
@@ -80,9 +80,9 @@ Find your symptom, try the fixes in order. If nothing helps, see [Getting logs](
 ## Screen mirroring
 
 - **Mirror does nothing or fails**
-  - [Shizuku](setup-shizuku.md) must be **running** (it stops after a reboot) and Gossip allowed in it
+  - [Shizuku](setup-shizuku.md) must be **running** (it stops after a reboot) and Mando allowed in it
   - the device must be reachable from the Mac
-  - check **Screen mirroring** is on in **Settings → Features** on the device
+  - check **Screen mirroring** is on in **Sync settings** on the device
 - **No audio**
   - audio capture depends on the Android version and the app being mirrored; some apps block it
 
@@ -95,7 +95,7 @@ Find your symptom, try the fixes in order. If nothing helps, see [Getting logs](
   - the device must be directly connected (green icon), with Shizuku running
 - **"Connecting…" then "device didn't respond"**
   - the device is running an older Gossip build without Universal Control — update it to the same release as the Mac
-  - or Universal Control is switched off on the device (**Settings → Features**)
+  - or Universal Control is switched off on the device (**Sync settings**)
   - or the device is not reachable directly
 - **Accessibility looks on but Gossip says it isn't**
   - macOS ties the permission to the app's code signature, so after you replace the app with a differently signed build the switch can look on while the new app is not covered
@@ -123,7 +123,7 @@ tccutil reset ListenEvent dev.vmd1.gossip.Gossip
 
 - **Shizuku is not running** — it stops after every reboot; start it again ([Setting up Shizuku](setup-shizuku.md#3-start-shizuku))
 - **Shizuku keeps stopping on its own** — see [If Shizuku keeps stopping](setup-shizuku.md#if-shizuku-keeps-stopping) for the USB-setting tips and an optional community fork with a watchdog
-- **Gossip is not listed in Shizuku** — open Gossip's Shizuku setup row so it asks for permission, then choose **Allow**
+- **Mando is not listed in Shizuku** — open **Permissions → Shizuku** in Mando and choose **Allow**
 
 ## Mac app issues
 
@@ -174,4 +174,4 @@ adb logcat | grep -i gossip
 
 - **One device:** **Forget This Device…** in the device menu, then pair again
 - **Everything on the Mac:** quit Gossip and remove `~/Library/Application Support/Connect` — this deletes its identity and trusted devices, so every device has to pair with the Mac again
-- **Everything on Android:** **Settings → Apps → Gossip → Storage → Clear data**, or uninstall and reinstall
+- **Everything on Android:** **Settings → Apps → Mando → Storage → Clear data**, or uninstall and reinstall

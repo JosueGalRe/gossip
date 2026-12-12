@@ -1,5 +1,7 @@
 package dev.vmd1.gossip.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -123,6 +125,7 @@ internal fun DeviceSettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(start = 24.dp, end = 24.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -141,7 +144,7 @@ internal fun DeviceSettingsSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Lock this device when I leave")
+                    Text("Lock this Mac when I leave", Modifier.weight(1f).padding(end = 16.dp))
                     Switch(
                         checked = device.lockOnLeaveEnabled,
                         onCheckedChange = { onSetLockOnLeave(device.deviceId, it) }

@@ -68,6 +68,9 @@
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
 
     <!-- Instant Hotspot on Android 16+ (see features/hotspot/TetherHelper.kt/ShizukuManager.kt):
          needed so PackageManager.getApplicationInfo can see the Shizuku app for install-state
@@ -93,7 +96,7 @@
         <activity
             android:name=".features.filetransfer.ShareToDeviceActivity"
             android:exported="true"
-            android:label="Gossip"
+            android:label="@string/app_name"
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar">
             <intent-filter>
@@ -128,8 +131,7 @@
         <activity
             android:name=".features.peripheral.TrackpadActivity"
             android:exported="false"
-            android:windowSoftInputMode="adjustNothing"
-            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".onboarding.OnboardingActivity"
@@ -241,7 +243,7 @@
             android:name=".service.GossipTileService"
             android:exported="true"
             android:icon="@drawable/ic_tile_gossip"
-            android:label="Gossip"
+            android:label="@string/app_name"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -267,7 +269,7 @@
         <receiver
             android:name=".ui.GossipWidget"
             android:exported="true"
-            android:label="Gossip">
+            android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

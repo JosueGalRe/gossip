@@ -1,28 +1,47 @@
 package dev.vmd1.gossip.features.peripheral
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
-import android.view.Gravity
 import android.view.MotionEvent
-import android.view.View
 import android.view.WindowManager
-import android.view.inputmethod.InputMethodManager
-import android.widget.Button
 import android.widget.EditText
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import dev.vmd1.gossip.R
 import dev.vmd1.gossip.crypto.IdentityKeyStore
 import dev.vmd1.gossip.transport.TransportManagerHolder
+import dev.vmd1.gossip.ui.padDots
+import dev.vmd1.gossip.ui.theme.ConnectTheme
+import dev.vmd1.gossip.ui.theme.warningInk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,7 +56,7 @@ import kotlin.math.hypot
  * right-clicks, two fingers scroll; the keyboard button opens the soft keyboard and a row of keys covers Esc, Tab and
  * the arrows. The Mac has to opt in (Gossip → Settings → Phone as trackpad & keyboard) and grant Accessibility.
  */
-class TrackpadActivity : Activity() {
+class TrackpadActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var sender: PeripheralInputSender? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -52,41 +71,27 @@ class TrackpadActivity : Activity() {
     private var lastTapTime = 0L; private var dragging = false
 
     private lateinit var input: EditText
-    private lateinit var banner: TextView
+    private var problem by mutableStateOf<String?>(null)
     private var suppress = false
-    private var macId: String? = null
-    private var macName = "the Mac"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val macId = intent.getStringExtra(EXTRA_DEVICE_ID)
         val name = intent.getStringExtra(EXTRA_DEVICE_NAME) ?: "Mac"
-        this.macId = macId; macName = name
         val transport = TransportManagerHolder.instance
         if (macId == null || transport == null) {
-            Toast.makeText(this, "Gossip isn't running.", Toast.LENGTH_LONG).show(); finish(); return
+            Toast.makeText(this, "Mando isn't running.", Toast.LENGTH_LONG).show(); finish(); return
         }
         sender = PeripheralInputSender(transport, IdentityKeyStore.getInstance(this).deviceId, macId, scope)
 
-        val pad = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#222222"))
-            banner = TextView(context).apply {
-                setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor("#C0392B")); textSize = 14f
-                setPadding(32, 24, 32, 24); visibility = View.GONE
-            }
-            addView(TextView(context).apply {
-                text = "$name\nMove: one finger · Click: tap · Right-click: two-finger tap\nScroll: two fingers"
-                setTextColor(Color.GRAY); gravity = Gravity.CENTER; textSize = 14f
-            }, FrameLayout.LayoutParams(-1, -1))
-            addView(banner, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
-            setOnTouchListener { _, e -> onPadTouch(e) }
-        }
-
         input = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-            setText(SENTINEL); setSelection(1); setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor("#333333"))
-            alpha = 0.01f; height = 1
+            setText(SENTINEL); setSelection(1)
+            isSaveEnabled = false
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            alpha = 0f
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun afterTextChanged(s: Editable?) = Unit
@@ -107,48 +112,77 @@ class TrackpadActivity : Activity() {
             setOnEditorActionListener { _, _, _ -> sender?.key("return"); true }
         }
 
-        fun keyButton(label: String, key: String) = Button(this).apply {
-            text = label; setTextColor(Color.WHITE); setBackgroundColor(Color.TRANSPARENT); isAllCaps = false
-            contentDescription = key
-            setOnClickListener { sender?.key(key) }
-        }
-        val keys = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; setBackgroundColor(Color.parseColor("#111111"))
-            addView(Button(context).apply {
-                text = "⌨"; setTextColor(Color.WHITE); setBackgroundColor(Color.TRANSPARENT); contentDescription = "Keyboard"
-                setOnClickListener { input.requestFocus(); (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(input, 0) }
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            for ((l, k) in listOf("esc" to "escape", "tab" to "tab", "←" to "left", "↑" to "up", "↓" to "down", "→" to "right", "⌫" to "backspace", "⏎" to "return")) {
-                addView(keyButton(l, k), LinearLayout.LayoutParams(0, -2, 1f))
+        watchStatus(transport, macId, name)
+        setContent {
+            ConnectTheme {
+                Surface(Modifier.fillMaxSize()) { Trackpad(name) }
             }
         }
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(pad, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(input, LinearLayout.LayoutParams(-1, 1))
-            addView(keys, LinearLayout.LayoutParams(-1, -2))
-        })
         handler.post(flusher)
-        watchStatus(transport, macId)
+    }
+
+    private fun showKeyboard() {
+        input.requestFocus()
+        WindowCompat.getInsetsController(window, input).show(WindowInsetsCompat.Type.ime())
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Composable
+    private fun Trackpad(name: String) {
+        val colors = MaterialTheme.colorScheme
+        Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 12.dp)) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleLarge)
+                FilledTonalIconButton(onClick = ::showKeyboard) { Icon(Icons.Default.Keyboard, "Keyboard") }
+            }
+            problem?.let {
+                Text(it, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = warningInk,
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+            Surface(Modifier.weight(1f).fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = colors.surfaceContainer) {
+                BoxWithConstraints(Modifier.padDots(colors.primary).pointerInteropFilter(onTouchEvent = ::onPadTouch)
+                    .semantics { contentDescription = "Trackpad" }, contentAlignment = Alignment.Center) {
+                    if (maxHeight > 180.dp) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(painterResource(R.drawable.ic_tile_gossip), null, Modifier.size(56.dp), tint = colors.primary)
+                            Text("Tap to click · Slide to move", style = MaterialTheme.typography.bodyMedium)
+                            Text("Two fingers to scroll or right-click", style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant)
+                            Text("Double-tap and hold to drag", style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+            AndroidView(factory = { input }, modifier = Modifier.size(1.dp))
+            LaunchedEffect(Unit) {
+                if (intent.getBooleanExtra(EXTRA_KEYBOARD, false)) input.post { showKeyboard() }
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly) {
+                for ((label, key) in keys) {
+                    IconButton(onClick = { sender?.key(key) }, modifier = Modifier.semantics { contentDescription = key }) {
+                        Text(label, style = MaterialTheme.typography.titleMedium, color = colors.primary)
+                    }
+                }
+            }
+        }
     }
 
     /** Shows why the trackpad won't work (feature off on the Mac, missing permission, Mac not connected) and keeps it current. */
-    private fun watchStatus(transport: dev.vmd1.gossip.transport.TransportManager, macId: String) {
+    private fun watchStatus(transport: dev.vmd1.gossip.transport.TransportManager, macId: String, macName: String) {
         fun refresh() {
             val connected = macId in transport.connectedDeviceIds.value || macId in transport.relayedDeviceIds.value ||
                 macId in transport.meshReachableDeviceIds.value
-            val problem = TrackpadStatus.problem(macName, connected, transport.state(macId, TrackpadStatus.SLOT))
-            runOnUiThread {
-                banner.text = problem ?: ""
-                val wasHidden = banner.visibility != View.VISIBLE
-                banner.visibility = if (problem == null) View.GONE else View.VISIBLE
-                if (problem != null && wasHidden) Toast.makeText(this, problem, Toast.LENGTH_LONG).show()
-            }
+            problem = TrackpadStatus.problem(macName, connected, transport.state(macId, TrackpadStatus.SLOT))
         }
         refresh()
         scope.launch {
             kotlinx.coroutines.flow.merge(
-                transport.stateChanges.map { }, transport.connectedDeviceIds.map { }, transport.relayedDeviceIds.map { }
+                transport.stateChanges.map { }, transport.connectedDeviceIds.map { }, transport.relayedDeviceIds.map { },
+                transport.meshReachableDeviceIds.map { }
             ).collect { refresh() }
         }
     }
@@ -157,12 +191,6 @@ class TrackpadActivity : Activity() {
         suppress = true
         input.setText(SENTINEL); input.setSelection(1)
         suppress = false
-    }
-
-    /** Back always closes this screen. (Spelled out so it can never fall through to "move the task to the background".) */
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        finish()
     }
 
     override fun onDestroy() {
@@ -225,6 +253,9 @@ class TrackpadActivity : Activity() {
     companion object {
         private const val EXTRA_DEVICE_ID = "deviceId"
         private const val EXTRA_DEVICE_NAME = "deviceName"
+        private const val EXTRA_KEYBOARD = "keyboard"
+        private val keys = listOf("esc" to "escape", "tab" to "tab", "←" to "left", "↑" to "up",
+            "↓" to "down", "→" to "right", "⌫" to "backspace", "⏎" to "return")
         private const val SENTINEL = "​"
         private const val FLUSH_MS = 12L
         private const val TAP_MS = 250L
@@ -232,10 +263,11 @@ class TrackpadActivity : Activity() {
         private const val TAP_SLOP = 18f
         private const val SCROLL_GAIN = 0.8f
 
-        fun start(context: Context, deviceId: String, deviceName: String) {
+        fun start(context: Context, deviceId: String, deviceName: String, keyboard: Boolean = false) {
             context.startActivity(
                 Intent(context, TrackpadActivity::class.java)
                     .putExtra(EXTRA_DEVICE_ID, deviceId).putExtra(EXTRA_DEVICE_NAME, deviceName)
+                    .putExtra(EXTRA_KEYBOARD, keyboard)
             )
         }
     }

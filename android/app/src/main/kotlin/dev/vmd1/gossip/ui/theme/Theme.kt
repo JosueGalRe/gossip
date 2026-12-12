@@ -17,18 +17,23 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** Apple's system blue — see `docs/design-system.md` for why this is the shared accent
- *  reference point across both platforms (it's also SwiftUI's default macOS accent). */
-val ConnectBlue = Color(0xFF0A84FF)
+private val Mint = Color(0xFF91E8C5)
+private val Graphite = Color(0xFF101918)
+private val Porcelain = Color(0xFFEFF8F3)
+private val Petroleum = Color(0xFF20312E)
 
 /** The app's accent, picked under Settings → Theme. [SYSTEM] follows the wallpaper (Material You, Android 12+). */
-enum class Accent(val label: String, val color: Color) {
-    SYSTEM("System", ConnectBlue),
-    ORANGE("Orange", Color(0xFFFF6B35)),
-    BLUE("Blue", ConnectBlue),
-    PURPLE("Purple", Color(0xFF8E5CF6)),
-    GREEN("Green", Color(0xFF10A37F));
+enum class Accent(val label: String, val color: Color, val ink: Color) {
+    SYSTEM("System", Mint, Color(0xFF12604A)),
+    MINT("Mint", Mint, Color(0xFF12604A)),
+    ORANGE("Orange", Color(0xFFFFBA98), Color(0xFF8A390A)),
+    BLUE("Blue", Color(0xFFA7CCFF), Color(0xFF22599C)),
+    PURPLE("Purple", Color(0xFFD1BCFF), Color(0xFF644298)),
+    GREEN("Green", Color(0xFFA4E39B), Color(0xFF27602B));
 }
+
+val warningInk: Color
+    @Composable get() = if (isSystemInDarkTheme()) Color(0xFFFFD38A) else Color(0xFF805006)
 
 /** The chosen [Accent], kept on this device only. */
 class ThemeSettings private constructor(context: Context) {
@@ -61,8 +66,28 @@ fun ConnectTheme(content: @Composable () -> Unit) {
     val scheme = when {
         accent == Accent.SYSTEM && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> darkColorScheme(primary = accent.color)
-        else -> lightColorScheme(primary = accent.color)
+        dark -> darkColorScheme(
+            primary = accent.color, onPrimary = Graphite,
+            primaryContainer = Color(0xFF28423C), onPrimaryContainer = accent.color,
+            secondary = accent.color, onSecondary = Graphite,
+            secondaryContainer = Color(0xFF28423C), onSecondaryContainer = Porcelain,
+            background = Graphite, onBackground = Porcelain, surface = Graphite, onSurface = Porcelain,
+            surfaceVariant = Petroleum, onSurfaceVariant = Color(0xFFB4C9C2),
+            surfaceContainerLowest = Graphite, surfaceContainerLow = Petroleum, surfaceContainer = Petroleum,
+            surfaceContainerHigh = Color(0xFF28423C), surfaceContainerHighest = Color(0xFF39544B),
+            outline = Color(0xFF94AAA3), outlineVariant = Color(0xFF425952)
+        )
+        else -> lightColorScheme(
+            primary = accent.ink, onPrimary = Color.White,
+            primaryContainer = accent.color, onPrimaryContainer = Graphite,
+            secondary = accent.ink, onSecondary = Color.White,
+            secondaryContainer = Color(0xFFD6ECE2), onSecondaryContainer = Graphite,
+            background = Porcelain, onBackground = Graphite, surface = Porcelain, onSurface = Graphite,
+            surfaceVariant = Color.White, onSurfaceVariant = Color(0xFF445C53),
+            surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White, surfaceContainer = Color.White,
+            surfaceContainerHigh = Color(0xFFD6ECE2), surfaceContainerHighest = Color(0xFFC4DED2),
+            outline = Color(0xFF536B63), outlineVariant = Color(0xFFC5D8D0)
+        )
     }
     MaterialTheme(colorScheme = scheme, content = content)
 }

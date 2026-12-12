@@ -35,7 +35,7 @@ class GossipWidget : AppWidgetProvider() {
                 R.id.widget_icon,
                 if (status.deviceType == DeviceType.MAC || status.deviceType == null) R.drawable.ic_widget_laptop else R.drawable.ic_widget_phone
             )
-            views.setTextViewText(R.id.widget_title, status.deviceName ?: "Gossip")
+            views.setTextViewText(R.id.widget_title, status.deviceName ?: context.getString(R.string.app_name))
             views.setTextViewText(R.id.widget_status, status.summary)
             views.setOnClickPendingIntent(
                 R.id.widget_root,
@@ -55,7 +55,7 @@ class GossipWidget : AppWidgetProvider() {
             views.setViewVisibility(R.id.widget_action, if (action == null) android.view.View.GONE else android.view.View.VISIBLE)
             if (action != null) {
                 views.setImageViewResource(R.id.widget_action, if (status.paused) R.drawable.ic_widget_play else R.drawable.ic_widget_ring)
-                views.setContentDescription(R.id.widget_action, if (status.paused) "Resume Gossip" else "Ring ${status.deviceName}")
+                views.setContentDescription(R.id.widget_action, if (status.paused) "Resume sync" else "Ring ${status.deviceName}")
                 views.setOnClickPendingIntent(
                     R.id.widget_action,
                     PendingIntent.getForegroundService(context, 1, action, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

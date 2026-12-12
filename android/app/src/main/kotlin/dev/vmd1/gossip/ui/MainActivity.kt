@@ -11,19 +11,17 @@ import android.os.Bundle
 import android.os.IBinder
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.background
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -32,16 +30,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import dev.vmd1.gossip.crypto.IdentityKeyStore
 import dev.vmd1.gossip.crypto.TrustedDevicesStore
-import dev.vmd1.gossip.features.dnd.DndSyncManager
+import dev.vmd1.gossip.features.filetransfer.FileTransferHolder
+import dev.vmd1.gossip.features.hotspot.ShizukuManager
 import dev.vmd1.gossip.features.proximity.LockOnLeaveManager
 import dev.vmd1.gossip.onboarding.OnboardingActivity
 import dev.vmd1.gossip.onboarding.OnboardingPreferences
@@ -51,10 +51,12 @@ import dev.vmd1.gossip.protocol.DeviceType
 import dev.vmd1.gossip.protocol.detectDeviceType
 import dev.vmd1.gossip.service.SyncForegroundService
 import dev.vmd1.gossip.transport.ConnectionState
+import dev.vmd1.gossip.transport.TransportManagerHolder
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Notifications
@@ -64,9 +66,7 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.Icons
 
 /**
- * Minimal launcher UI: connection status, a "Pair New Device" button, and the list of
- * currently trusted devices (see [PairedDevicesScreen]). Also starts/binds the
- * foreground sync service so the transport keeps running once the app is opened.
+ * Mando's remote and local settings. Starts and binds the foreground sync service.
  */
 class MainActivity : ComponentActivity() {
 
@@ -89,16 +89,7 @@ class MainActivity : ComponentActivity() {
             notificationPermissionGranted = granted
         }
 
-    /** Gates whether *any* local notification this app posts actually shows — both its own
-     *  sync-status notification and, less obviously, a peer device's mirrored notifications
-     *  (see `NotificationMirrorReceiver.handlePosted`'s `NotificationManagerCompat.notify`
-     *  call, which silently no-ops without this, same failure mode Mac's own
-     *  `notificationsDisabledRow` was built to warn about for its single unified permission
-     *  — Android splits this from *listener* access, which only gates detecting this
-     *  device's own notifications to mirror *out*). Found missing a persistent home-screen
-     *  warning during this handoff's Phase 3 parity audit
-     *  (`HANDOFF_ONBOARDING_AND_POLISH.md`) — previously only requested once at launch with
-     *  no ongoing indication if denied (or later revoked in Settings). */
+    // Posting sync status and alerts is separate from reading notifications to mirror them.
     private var notificationPermissionGranted by androidx.compose.runtime.mutableStateOf(true)
 
     private val requestBluetoothPermissions =
@@ -134,39 +125,6 @@ class MainActivity : ComponentActivity() {
 
         val serviceIntent = Intent(this, SyncForegroundService::class.java)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            notificationPermissionGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-            if (!notificationPermissionGranted) {
-                requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
-        // Pre-Tiramisu: POST_NOTIFICATIONS doesn't exist as a runtime permission — posting
-        // is always allowed (subject only to the user's OS-level notification settings,
-        // which this app has no API to query) — notificationPermissionGranted's `true`
-        // default is correct as-is here.
-
-        // BLE proximity (see docs/ble-proximity-protocol.md) needs BLUETOOTH_SCAN or
-        // BLUETOOTH_ADVERTISE depending on this device's role, both runtime-dangerous
-        // permissions on API 31+. Request both regardless of role — harmless to hold
-        // the one this device's role doesn't use, and simpler than branching here.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val bluetoothPermissions = arrayOf(
-                Manifest.permission.BLUETOOTH_SCAN,
-                Manifest.permission.BLUETOOTH_ADVERTISE,
-                Manifest.permission.BLUETOOTH_CONNECT
-            )
-            bluetoothPermissionGranted = bluetoothPermissions.all {
-                ContextCompat.checkSelfPermission(this, it) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            }
-            if (!bluetoothPermissionGranted) {
-                requestBluetoothPermissions.launch(bluetoothPermissions)
-            }
-        } else {
-            bluetoothPermissionGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-        }
-
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
                 boundService = (binder as? SyncForegroundService.LocalBinder)?.service()
@@ -194,7 +152,6 @@ class MainActivity : ComponentActivity() {
 
         val trustedDevicesStore = TrustedDevicesStore.getInstance(applicationContext)
         val myDeviceType = detectDeviceType(applicationContext)
-        deviceAdminActive = isDeviceAdminActive(this)
 
         setContent {
             dev.vmd1.gossip.ui.theme.ConnectTheme {
@@ -221,28 +178,17 @@ class MainActivity : ComponentActivity() {
                         onSendTestNotification = { postTestNotification() },
                         notificationPermissionGranted = { notificationPermissionGranted },
                         onRequestNotificationPermission = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                                 requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
                             }
                         },
-                        dndSyncManagerProvider = { boundService?.dndSyncManager() },
-                        onRequestDndAccess = { dndSyncManager ->
-                            startActivity(dndSyncManager.requestPolicyAccessIntent())
-                        },
+                        onRequestDndAccess = { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) },
                         rosterGossipManagerProvider = { boundService?.rosterGossipManager() },
                         bluetoothPermissionGranted = { bluetoothPermissionGranted },
-                        onRequestBluetoothPermission = {
-                            val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                arrayOf(
-                                    Manifest.permission.BLUETOOTH_SCAN,
-                                    Manifest.permission.BLUETOOTH_ADVERTISE,
-                                    Manifest.permission.BLUETOOTH_CONNECT
-                                )
-                            } else {
-                                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
-                            }
-                            requestBluetoothPermissions.launch(perms)
-                        },
+                        onRequestBluetoothPermission = { requestBluetoothPermissions.launch(nearbyPermissions()) },
                         nearbyDeviceIdsProvider = { boundService?.bleProximityMonitor()?.nearbyDeviceIds },
                         myDeviceType = myDeviceType,
                         deviceAdminActive = { deviceAdminActive },
@@ -251,7 +197,7 @@ class MainActivity : ComponentActivity() {
                                 putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, LockOnLeaveManager.adminComponentName(this@MainActivity))
                                 putExtra(
                                     DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                                    "Needed for Lock-on-Leave: lets Gossip lock this device's screen when a paired phone leaves Bluetooth range."
+                                    "Lets Mando lock this screen when a paired phone leaves Bluetooth range."
                                 )
                             }
                             requestDeviceAdmin.launch(intent)
@@ -279,6 +225,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Skipping a permission during setup must not trigger another prompt on launch.
+        notificationPermissionGranted = NotificationManagerCompat.from(this).areNotificationsEnabled()
+        bluetoothPermissionGranted = nearbyPermissions().all {
+            ContextCompat.checkSelfPermission(this, it) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+        deviceAdminActive = isDeviceAdminActive(this)
     }
 
     override fun onDestroy() {
@@ -372,7 +328,7 @@ class MainActivity : ComponentActivity() {
             manager.createNotificationChannel(channel)
         }
         val notification = androidx.core.app.NotificationCompat.Builder(this, channelId)
-            .setContentTitle("Gossip test notification")
+            .setContentTitle("Mando test notification")
             .setContentText("If this shows up on your paired devices, mirroring is working.")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setPriority(androidx.core.app.NotificationCompat.PRIORITY_DEFAULT)
@@ -392,6 +348,10 @@ class MainActivity : ComponentActivity() {
 fun isNotificationListenerEnabled(context: Context): Boolean =
     NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
+internal fun nearbyPermissions() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT)
+} else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+
 /** Whether this app is an active device admin, required for [DevicePolicyManager.lockNow]
  *  in Lock-on-Leave (tablet side — see [LockOnLeaveManager]). Also has no runtime-dialog
  *  equivalent — only the dedicated `ACTION_ADD_DEVICE_ADMIN` system screen grants it. */
@@ -400,10 +360,18 @@ fun isDeviceAdminActive(context: Context): Boolean {
     return dpm?.isAdminActive(LockOnLeaveManager.adminComponentName(context)) == true
 }
 
+// Give each optional flow its own composition group. Binding the service must not shift
+// the remembered state of the following collector into this one's slot.
+@Composable
+internal fun <T> StateFlow<T>?.collectWhileBound(): T? {
+    if (this == null) return null
+    return collectAsState().value
+}
+
 @Composable
 fun ConnectHomeScreen(
     connectionStateProvider: () -> kotlinx.coroutines.flow.StateFlow<ConnectionState>?,
-    gossipControl: dev.vmd1.gossip.service.GossipControl? = null,
+    gossipControl: dev.vmd1.gossip.service.GossipControl,
     shizukuStateProvider: () -> kotlinx.coroutines.flow.StateFlow<dev.vmd1.gossip.features.hotspot.ShizukuManager.State>? = { null },
     onRequestShizuku: () -> Unit = {},
     trustedDevicesStore: TrustedDevicesStore,
@@ -415,8 +383,7 @@ fun ConnectHomeScreen(
     onSendTestNotification: () -> Unit = {},
     notificationPermissionGranted: () -> Boolean = { true },
     onRequestNotificationPermission: () -> Unit = {},
-    dndSyncManagerProvider: () -> DndSyncManager? = { null },
-    onRequestDndAccess: (DndSyncManager) -> Unit = {},
+    onRequestDndAccess: () -> Unit = {},
     rosterGossipManagerProvider: () -> dev.vmd1.gossip.features.trust.RosterGossipManager? = { null },
     bluetoothPermissionGranted: () -> Boolean = { true },
     onRequestBluetoothPermission: () -> Unit = {},
@@ -439,12 +406,11 @@ fun ConnectHomeScreen(
     onToggleRing: (deviceId: String) -> Unit = {}
 ) {
     val devices by trustedDevicesStore.devices.collectAsState()
-    val stateFlow = connectionStateProvider()
-    val connectionState by (stateFlow?.collectAsState() ?: remember { mutableStateOf(ConnectionState.DISCONNECTED) })
+    val connectionState = connectionStateProvider().collectWhileBound() ?: ConnectionState.DISCONNECTED
     var notificationAccessGranted by remember { mutableStateOf(isNotificationAccessGranted()) }
 
     // Recheck notification access when the user returns from Android Settings.
-    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     // Asked of the system, not the service: right after a launch the service may not be bound yet, and a false
     // "no access" would put a warning on the home screen.
     val notificationManager = androidx.compose.ui.platform.LocalContext.current.getSystemService(android.app.NotificationManager::class.java)
@@ -460,78 +426,75 @@ fun ConnectHomeScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Everything that isn't the status + paired devices lives under Settings, a menu of sub-pages shown in
-    // place of the home screen. `null` = the home screen; Back steps up one level (see SettingsPage.parent).
-    var settingsPage by remember { mutableStateOf<SettingsPage?>(null) }
+    // Pages have several entry points. Back returns to the one the user actually took.
+    var path by rememberSaveable { mutableStateOf(listOf<SettingsPage>()) }
+    fun open(page: SettingsPage) { path = path + page }
+    fun back() { path = path.dropLast(1) }
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val isPhone = myDeviceType == DeviceType.ANDROID_PHONE
-    val shizuku = shizukuStateProvider()?.collectAsState()?.value
+    val shizuku = shizukuStateProvider().collectWhileBound()
     val context = androidx.compose.ui.platform.LocalContext.current
     val openShizuku = {
         context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")?.let(context::startActivity) ?: Unit
     }
-    // Everything Gossip asks Android for, for the checklist (Settings → Permissions) and the home screen's warnings.
+    // Keep the recipient fixed while the picker is open, even if the active connection changes.
+    var recipient by rememberSaveable { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val peer = recipient?.let(trustedDevicesStore::getDevice)
+        recipient = null
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        val send = FileTransferHolder.sendUri
+        val connected = TransportManagerHolder.instance?.connectedDeviceIds?.value.orEmpty()
+        if (peer == null || peer.deviceId !in connected || gossipControl.isPaused || send == null) {
+            android.widget.Toast.makeText(context, "Can't send files. Reconnect and try again.", android.widget.Toast.LENGTH_LONG).show()
+        } else {
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) { uris.forEach { send(peer.deviceId, it) } }
+            android.widget.Toast.makeText(context, "Offering to ${peer.deviceName}", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     val permissionItems = buildList {
         if (isPhone) add(PermissionItem(Icons.Default.Notifications, "Notification access", "Share this phone's notifications with your devices", notificationAccessGranted) {
             onEnableNotificationAccess()
             notificationAccessGranted = isNotificationAccessGranted()
         })
         add(PermissionItem(Icons.Default.NotificationsActive, "Show notifications", "Your devices' notifications, rings and alerts", notificationPermissionGranted(), onEnable = onRequestNotificationPermission))
-        add(PermissionItem(Icons.Default.DoNotDisturbOn, "Do Not Disturb", "Keep Do Not Disturb in sync with your devices", dndAccessGranted) {
-            dndSyncManagerProvider()?.let(onRequestDndAccess)
-        })
+        add(PermissionItem(Icons.Default.DoNotDisturbOn, "Do Not Disturb", "Keep Do Not Disturb in sync with your devices",
+            dndAccessGranted, onEnable = onRequestDndAccess))
         add(PermissionItem(Icons.Default.Bluetooth, "Nearby devices", "Lock on leave and Instant Hotspot", bluetoothPermissionGranted(), onEnable = onRequestBluetoothPermission))
         if (!isPhone) add(PermissionItem(Icons.Default.AdminPanelSettings, "Device admin", "Let a paired phone lock this device", deviceAdminActive(), onEnable = onRequestDeviceAdmin))
         if (shizuku != null) add(
             PermissionItem(
-                Icons.Default.Terminal, "Shizuku", "Clipboard in the background, screen mirroring, Universal Control",
-                shizuku == dev.vmd1.gossip.features.hotspot.ShizukuManager.State.CONNECTED,
-                actionLabel = if (shizuku == dev.vmd1.gossip.features.hotspot.ShizukuManager.State.NOT_RUNNING) "Start" else "Allow",
+                Icons.Default.Terminal, "Shizuku", when (shizuku) {
+                    ShizukuManager.State.NOT_AVAILABLE -> "Not installed. Optional for background clipboard, mirroring and Universal Control."
+                    ShizukuManager.State.NOT_RUNNING -> "Start Shizuku again after a restart to sync the clipboard in the background."
+                    else -> "Background clipboard, mirroring and Universal Control"
+                },
+                shizuku == ShizukuManager.State.CONNECTED,
+                actionLabel = if (shizuku == ShizukuManager.State.NOT_RUNNING) "Start" else "Allow",
                 onEnable = when (shizuku) {
-                    dev.vmd1.gossip.features.hotspot.ShizukuManager.State.NOT_RUNNING -> openShizuku
-                    dev.vmd1.gossip.features.hotspot.ShizukuManager.State.NOT_CONNECTED -> onRequestShizuku
+                    ShizukuManager.State.NOT_RUNNING -> openShizuku
+                    ShizukuManager.State.NOT_CONNECTED -> onRequestShizuku
                     else -> null
                 }
             )
         )
     }
-    settingsPage?.let { page ->
-        androidx.activity.compose.BackHandler { settingsPage = page.parent }
-        val featureSettings = dev.vmd1.gossip.features.settings.FeatureSettings.getInstance(androidx.compose.ui.platform.LocalContext.current)
-        val forwardSettings = dev.vmd1.gossip.features.notifications.NotificationForwardSettings.getInstance(
-            androidx.compose.ui.platform.LocalContext.current
-        )
+    androidx.activity.compose.BackHandler(enabled = path.isNotEmpty(), onBack = ::back)
+    @Composable
+    fun SettingsScreen(page: SettingsPage) {
         when (page) {
-            SettingsPage.ROOT -> SettingsPageScaffold("Settings", onBack = { settingsPage = null }) {
-                SettingsMenuRow("Devices & pairing", "Pair a device, show your QR code, run setup again") {
-                    settingsPage = SettingsPage.DEVICES
-                }
-                if (isPhone) {
-                    SettingsMenuRow("Notifications", "Notification access and which apps are forwarded") {
-                        settingsPage = SettingsPage.NOTIFICATIONS
-                    }
-                }
-                SettingsMenuRow("Features", "Turn features on or off on this device") { settingsPage = SettingsPage.FEATURES }
-                SettingsMenuRow("Relay", "Stay connected when your devices are not on the same network") { settingsPage = SettingsPage.RELAY }
-                SettingsMenuRow("Permissions", "Notifications, Do Not Disturb, Bluetooth and more") {
-                    settingsPage = SettingsPage.PERMISSIONS
-                }
-                // "Gossip 17" for a release build, "Gossip dev" for a local one (the release workflow stamps the number).
-                Text(
-                    "Gossip ${dev.vmd1.gossip.BuildConfig.VERSION_NAME}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
+            SettingsPage.ROOT -> SettingsPageScaffold("Settings", onBack = ::back) {
+                AppSettings(gossipControl, ::open)
             }
 
-            SettingsPage.DEVICES -> SettingsPageScaffold("Devices & pairing", onBack = { settingsPage = page.parent }) {
+            SettingsPage.DEVICES -> SettingsPageScaffold("Devices & pairing", onBack = ::back) {
                 Button(onClick = onPairNewDevice) { Text("Pair New Device") }
                 Button(onClick = onShowQrToPair) { Text("Show QR to Pair") }
                 androidx.compose.material3.TextButton(onClick = onRunSetupAgain) { Text("Run Setup Again") }
             }
 
-            SettingsPage.NOTIFICATIONS -> SettingsPageScaffold("Notifications", onBack = { settingsPage = page.parent }) {
+            SettingsPage.NOTIFICATIONS -> SettingsPageScaffold("Notifications", onBack = ::back) {
                 if (!notificationAccessGranted) {
                     Text(
                         "Grant notification access so your Android notifications can be mirrored to your paired devices.",
@@ -545,11 +508,12 @@ fun ConnectHomeScreen(
                     }
                 } else {
                     Text("Notification mirroring is enabled.", style = MaterialTheme.typography.bodySmall)
+                    val forwardSettings = dev.vmd1.gossip.features.notifications.NotificationForwardSettings.getInstance(context)
                     val blockedCount by forwardSettings.blocked.collectAsState()
                     SettingsMenuRow(
                         "Apps",
                         if (blockedCount.isEmpty()) "All apps are forwarded" else "${blockedCount.size} apps are not forwarded"
-                    ) { settingsPage = SettingsPage.NOTIFICATION_APPS }
+                    ) { open(SettingsPage.NOTIFICATION_APPS) }
                     Button(onClick = onSendTestNotification) { Text("Send Test Notification") }
                     Text(
                         "Posts a local notification — a quick way to confirm the mirroring " +
@@ -559,38 +523,39 @@ fun ConnectHomeScreen(
                 }
             }
 
-            SettingsPage.NOTIFICATION_APPS -> SettingsPageScaffold("Forwarded apps", onBack = { settingsPage = page.parent }, scroll = false) {
+            SettingsPage.NOTIFICATION_APPS -> SettingsPageScaffold("Forwarded apps", onBack = ::back, scroll = false) {
                 NotificationAppsContent()
             }
 
-            SettingsPage.MESSAGES -> SettingsPageScaffold("Messages", onBack = { settingsPage = page.parent }) {
+            SettingsPage.MESSAGES -> SettingsPageScaffold("Messages", onBack = ::back) {
                 MessagesSettingsContent()
             }
 
-            SettingsPage.CLIPBOARD_HISTORY, SettingsPage.CLIPBOARD_HOME -> {
-                val clipContext = androidx.compose.ui.platform.LocalContext.current
-                SettingsPageScaffold("Clipboard history", onBack = { settingsPage = page.parent }, scroll = false) {
+            SettingsPage.CLIPBOARD_HISTORY -> {
+                SettingsPageScaffold("Clipboard history", onBack = ::back, scroll = false) {
                     ClipboardHistoryContent { entry ->
-                        val cm = clipContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        val png = if (entry.isImage) dev.vmd1.gossip.features.clipboard.ClipboardHistoryStore.getInstance(clipContext).imageBytes(entry) else null
-                        if (png != null) dev.vmd1.gossip.features.clipboard.ClipboardSyncManager.putPngOnClipboard(clipContext, cm, png)
-                        else cm.setPrimaryClip(android.content.ClipData.newPlainText("Gossip", entry.text))
+                        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        if (entry.isImage) {
+                            val png = dev.vmd1.gossip.features.clipboard.ClipboardHistoryStore.getInstance(context).imageBytes(entry)
+                            if (png != null) dev.vmd1.gossip.features.clipboard.ClipboardSyncManager.putPngOnClipboard(context, cm, png)
+                            else android.widget.Toast.makeText(context, "Image unavailable", android.widget.Toast.LENGTH_SHORT).show()
+                        } else cm.setPrimaryClip(android.content.ClipData.newPlainText("Mando", entry.text))
                     }
                 }
             }
 
-            SettingsPage.FEATURES -> SettingsPageScaffold("Features", onBack = { settingsPage = page.parent }) {
-                FeatureTogglesContent(featureSettings, isPhone = isPhone, onConfigure = { settingsPage = it })
+            SettingsPage.FEATURES -> SettingsPageScaffold("Sync settings", onBack = ::back) {
+                FeatureTogglesContent(dev.vmd1.gossip.features.settings.FeatureSettings.getInstance(context), isPhone, ::open)
             }
 
-            SettingsPage.RELAY -> SettingsPageScaffold("Relay", onBack = { settingsPage = page.parent }) {
+            SettingsPage.RELAY -> SettingsPageScaffold("Relay", onBack = ::back) {
                 RelaySettingsContent(
                     settings = dev.vmd1.gossip.transport.RelaySettings.getInstance(androidx.compose.ui.platform.LocalContext.current),
                     state = relayStatusProvider()
                 )
             }
 
-            SettingsPage.HOTSPOT -> SettingsPageScaffold("Instant Hotspot", onBack = { settingsPage = page.parent }) {
+            SettingsPage.HOTSPOT -> SettingsPageScaffold("Instant Hotspot", onBack = ::back) {
                 var provideHotspotEnabled by remember { mutableStateOf(provideHotspotEnabledProvider()) }
                 androidx.compose.foundation.layout.Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -615,111 +580,71 @@ fun ConnectHomeScreen(
                 }
             }
 
-            SettingsPage.PERMISSIONS -> SettingsPageScaffold("Permissions", onBack = { settingsPage = page.parent }) {
+            SettingsPage.PERMISSIONS -> SettingsPageScaffold("Permissions", onBack = ::back) {
                 PermissionChecklist(permissionItems)
             }
         }
-        return
     }
 
-    val nearbyDeviceIds by (nearbyDeviceIdsProvider()?.collectAsState() ?: remember { mutableStateOf(emptySet<String>()) })
-    val hotspotStates by (hotspotStatesProvider()?.collectAsState() ?: remember { mutableStateOf(emptyMap<String, dev.vmd1.gossip.features.hotspot.HotspotState>()) })
-    val bleHotspotOnStates by (bleHotspotOnStatesProvider()?.collectAsState() ?: remember { mutableStateOf(emptyMap<String, Boolean>()) })
-    val ringingPeers by (ringingPeersProvider()?.collectAsState() ?: remember { mutableStateOf(emptySet<String>()) })
-    val directDeviceIds by (directDeviceIdsProvider()?.collectAsState() ?: remember { mutableStateOf(emptySet<String>()) })
-    val meshDeviceIds by (meshDeviceIdsProvider()?.collectAsState() ?: remember { mutableStateOf(emptySet<String>()) })
-    val relayedDeviceIds by (relayedDeviceIdsProvider()?.collectAsState() ?: remember { mutableStateOf(emptySet<String>()) })
-    val batteryStates by (batteryStatesProvider()?.collectAsState() ?: remember { mutableStateOf(emptyMap<String, dev.vmd1.gossip.features.battery.BatteryState>()) })
-
-    val gossipStatus by (gossipControl?.status?.collectAsState() ?: remember { mutableStateOf(dev.vmd1.gossip.service.GossipStatus()) })
-    val quiet by (gossipControl?.quiet?.collectAsState() ?: remember { mutableStateOf(false) })
-    val macControls by (gossipControl?.macControls?.collectAsState() ?: remember { mutableStateOf(false) })
-    val phoneFiles by (gossipControl?.phoneFiles?.collectAsState() ?: remember { mutableStateOf(false) })
-
-    // What keeps a feature from working, with its fix a tap away (the same checks as Settings → Permissions).
-    val warnings = buildList {
-        if (isPhone && !notificationAccessGranted) add(HomeWarning("Notifications aren't shared", "Allow notification access") {
-            onEnableNotificationAccess()
-            notificationAccessGranted = isNotificationAccessGranted()
-        })
-        if (!notificationPermissionGranted()) add(HomeWarning("Gossip can't notify you", "Mirrored notifications are dropped", onRequestNotificationPermission))
-        if (!dndAccessGranted) add(HomeWarning("Do Not Disturb can't follow your devices", "Allow Do Not Disturb access") {
-            dndSyncManagerProvider()?.let(onRequestDndAccess)
-        })
-        if (!bluetoothPermissionGranted()) add(HomeWarning("Nearby features are off", "Allow Bluetooth for Lock on leave and Hotspot", onRequestBluetoothPermission))
-        if (!isPhone && !deviceAdminActive()) add(HomeWarning("A phone can't lock this device", "Allow device admin for Lock on leave", onRequestDeviceAdmin))
-        // Installed but stopped (it doesn't survive a reboot): the phone's clipboard, mirroring and Universal Control stop with it.
-        when (shizuku) {
-            dev.vmd1.gossip.features.hotspot.ShizukuManager.State.NOT_RUNNING ->
-                add(HomeWarning("Shizuku isn't running", "Copying on the phone won't reach your Mac", openShizuku))
-            dev.vmd1.gossip.features.hotspot.ShizukuManager.State.NOT_CONNECTED ->
-                add(HomeWarning("Shizuku needs your OK", "Allow Gossip in Shizuku", onRequestShizuku))
-            else -> Unit
+    Crossfade(path.lastOrNull(), animationSpec = tween(160), label = "page") { page ->
+        if (page != null) {
+            SettingsScreen(page)
+            return@Crossfade
         }
-    }
-
-    val toastContext = androidx.compose.ui.platform.LocalContext.current
-    GossipHome(
-        devices = devices,
-        connectionState = connectionState,
-        directDeviceIds = directDeviceIds,
-        meshDeviceIds = meshDeviceIds,
-        relayedDeviceIds = relayedDeviceIds,
-        nearbyDeviceIds = nearbyDeviceIds,
-        batteryStates = batteryStates,
-        ringingPeers = ringingPeers,
-        hotspotFor = { id -> mergedHotspotState(id, nearbyDeviceIds, bleHotspotOnStates, hotspotStates, hotspotOverrides) },
-        myDeviceType = myDeviceType,
-        paused = gossipStatus.paused,
-        onTogglePause = { gossipControl?.let { if (it.isPaused) it.resume() else it.pause() } },
-        quietNotification = quiet,
-        onSetQuietNotification = { gossipControl?.setQuiet(it) },
-        macControls = macControls,
-        onSetMacControls = { gossipControl?.setMacControls(it) },
-        phoneFiles = phoneFiles,
-        onSetPhoneFiles = { on ->
-            gossipControl?.setPhoneFiles(on)
-            // Reading shared storage outside the app's own folders needs All files access, granted in Settings.
-            if (on && !android.os.Environment.isExternalStorageManager()) {
-                runCatching {
-                    toastContext.startActivity(
-                        Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, android.net.Uri.parse("package:${toastContext.packageName}"))
-                    )
+        val nearbyDeviceIds = nearbyDeviceIdsProvider().collectWhileBound().orEmpty()
+        val hotspotStates = hotspotStatesProvider().collectWhileBound().orEmpty()
+        val bleHotspotOnStates = bleHotspotOnStatesProvider().collectWhileBound().orEmpty()
+        val gossipStatus by gossipControl.status.collectAsState()
+        val missing = permissionItems.count { !it.granted && it.onEnable != null }
+        val permissionHint = when (shizuku) {
+            ShizukuManager.State.NOT_RUNNING -> "Shizuku is off"
+            ShizukuManager.State.NOT_CONNECTED -> "Allow Shizuku"
+            else -> if (missing > 0) "$missing pending" else null
+        }
+        GossipHome(
+            devices = devices,
+            selectedId = selectedId,
+            onSelect = { selectedId = it },
+            connectionState = connectionState,
+            directDeviceIds = directDeviceIdsProvider().collectWhileBound().orEmpty(),
+            meshDeviceIds = meshDeviceIdsProvider().collectWhileBound().orEmpty(),
+            relayedDeviceIds = relayedDeviceIdsProvider().collectWhileBound().orEmpty(),
+            nearbyDeviceIds = nearbyDeviceIds,
+            batteryStates = batteryStatesProvider().collectWhileBound().orEmpty(),
+            ringingPeers = ringingPeersProvider().collectWhileBound().orEmpty(),
+            hotspotFor = { id -> mergedHotspotState(id, nearbyDeviceIds, bleHotspotOnStates, hotspotStates, hotspotOverrides) },
+            myDeviceType = myDeviceType,
+            paused = gossipStatus.paused,
+            onTogglePause = { if (gossipControl.isPaused) gossipControl.resume() else gossipControl.pause() },
+            permissionHint = permissionHint,
+            onToggleRing = onToggleRing,
+            onTrackpad = { peer, keyboard ->
+                dev.vmd1.gossip.features.peripheral.TrackpadActivity.start(context, peer.deviceId, peer.deviceName, keyboard)
+            },
+            onSendFiles = { id ->
+                recipient = id
+                try {
+                    files.launch(arrayOf("*/*"))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    recipient = null
+                    android.widget.Toast.makeText(context, "No file picker available", android.widget.Toast.LENGTH_SHORT).show()
                 }
-            }
-        },
-        warnings = warnings,
-        notificationAccessGranted = notificationAccessGranted,
-        onToggleRing = onToggleRing,
-        onTrackpad = { id, name -> dev.vmd1.gossip.features.peripheral.TrackpadActivity.start(toastContext, id, name) },
-        onMirror = { id, name -> dev.vmd1.gossip.features.screenmirror.ScreenViewerActivity.start(toastContext, id, name) },
-        onRequestHotspot = onRequestHotspot,
-        onOpen = { settingsPage = it },
-        onPairNewDevice = onPairNewDevice,
-        onForget = { deviceId ->
-            // Prefer the roster-gossip path (revokes locally *and* broadcasts
-            // `trust.revoke` so the rest of the mesh drops trust too) — falls
-            // back to a local-only revoke if the service isn't bound yet.
-            val roster = rosterGossipManagerProvider()
-            if (roster != null) {
-                roster.revoke(deviceId)
-            } else {
-                trustedDevicesStore.revoke(deviceId)
-            }
-        },
-        onSetFallbackHost = { deviceId, fallbackHost ->
-            if (!trustedDevicesStore.setFallbackHost(deviceId, fallbackHost)) {
-                android.widget.Toast.makeText(toastContext, "That isn't a valid IP address or hostname", android.widget.Toast.LENGTH_SHORT).show()
-            }
-        },
-        onSetLockOnLeave = trustedDevicesStore::setLockOnLeaveEnabled
-    )
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun ConnectHomeScreenPreview() {
-    MaterialTheme {
-        Text("Gossip")
+            },
+            onMirror = { id, name -> dev.vmd1.gossip.features.screenmirror.ScreenViewerActivity.start(context, id, name) },
+            onRequestHotspot = onRequestHotspot,
+            onOpen = ::open,
+            onPairNewDevice = onPairNewDevice,
+            onForget = { deviceId ->
+                // Revoke across the mesh when bound; otherwise drop local trust immediately.
+                val roster = rosterGossipManagerProvider()
+                if (roster != null) roster.revoke(deviceId) else trustedDevicesStore.revoke(deviceId)
+            },
+            onSetFallbackHost = { deviceId, fallbackHost ->
+                if (!trustedDevicesStore.setFallbackHost(deviceId, fallbackHost)) {
+                    android.widget.Toast.makeText(context, "That isn't a valid IP address or hostname", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            },
+            onSetLockOnLeave = trustedDevicesStore::setLockOnLeaveEnabled
+        )
     }
 }

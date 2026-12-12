@@ -1,31 +1,39 @@
 # Design system
 
-Established during the onboarding/polish handoff's Phase 6
-(`HANDOFF_ONBOARDING_AND_POLISH.md`) — this repo had no design-system doc before this, and every
-screen picked colors/spacing ad hoc (in practice: neither app set anything, so Android rendered
-Material3's default un-seeded purple scheme and Mac rendered whatever the user's system accent
-color happened to be). This doc is intentionally small: Gossip is a personal-use background
-utility, not a flagship consumer app, so the goal is *consistency and native feel*, not a custom
-visual identity competing with the OS.
+The Android client is **Mando**. The Mac app and protocol are Gossip. An Android update keeps
+the existing application ID, trust store, settings, channels and wire names.
+
+## Android: Mando
+
+The selected computer is the remote control's target, not the scope of the phone's settings.
+Keep its name, connection route and battery above the pad. Tapping the name changes targets;
+the adjacent menu edits that device. The keyboard opens straight into typing. Send files binds
+to the chosen peer before opening the picker. Ring becomes Stop while ringing.
+
+- **Screen:** one scrolling column, safe system insets, 16–24 dp margins, limited width on
+  tablets. The three local rows (history, permissions, sync settings) stay available when the
+  remote is offline. A paused session replaces the pad with Resume; an empty one offers pairing.
+- **Material:** System follows Material You on Android 12+; Mint is the fallback and a selectable
+  accent. Graphite `#101918`, petroleum `#20312E`, raised `#28423C`, mint `#91E8C5`,
+  porcelain `#EFF8F3`. On light surfaces use deep green `#12604A` for text and `#D6ECE2`
+  for secondary actions. A warning uses amber `#FFD38A` (light: `#805006`) and words.
+- **Type:** system Material 3 typography. Device name headline large, pad headline small,
+  row title title medium, secondary text body small. Names can wrap or ellipsize.
+- **Controls:** a 28 dp-radius dotted pad with an independent 18 dp-radius keyboard key;
+  paired tonal actions, 24 dp-radius row groups, inset separators, 48 dp minimum targets.
+  Distinguish the cursor with its two linked nodes in the launcher, monochrome layer and app.
+  Keep disabled controls in place. Present actionable permissions first; never flag success as a warning.
+- **Feedback:** native press feedback, short crossfades for state changes, no timed decorative
+  animation. Respect system motion and font choices. Gestures stay on the active trackpad only.
 
 ## Color
 
-**Accent**: system blue (`#0A84FF`, Apple's system blue — chosen as the shared reference point
-since it's also SwiftUI's default accent color on macOS). Used as the Compose Material3 seed
-color on Android (`ConnectTheme`, `android/app/src/main/kotlin/dev/vmd1/gossip/ui/theme/Theme.kt`) so
-both platforms present the same default accent hue instead of Android showing Material3's
-unrelated default purple.
-
-- **Mac**: deliberately does **not** hardcode this — SwiftUI's default `.tint`/`accentColor`
+- **Mac**: SwiftUI's default `.tint`/`accentColor`
   already follows the user's own System Settings → Appearance → Accent Color choice, which is
   more native-feeling than overriding it, and defaults to the same system blue for any user who
   hasn't changed it. Forcing a fixed brand color here would work *against* platform convention for
   users who picked a different accent, for no real benefit to a personal utility app.
-- **Android**: Compose has no equivalent "follow the OS accent" mechanism as of this app's
-  `compileSdk` (dynamic color / Material You reads the *wallpaper*, not a user-chosen accent, and
-  behaves inconsistently across OEMs) — so a fixed seed color is the more predictable choice here,
-  and matching Mac's common-case default keeps the two platforms visually aligned without adding
-  per-user preference plumbing neither platform's UI currently has anywhere else.
+- **Android**: `ConnectTheme` owns the app's color roles, including the user's saved accent.
 - **Status/warning colors** (e.g. the screen-mirroring-active banner, permission-missing warnings)
   use Material3's semantic roles (`errorContainer`/`onErrorContainer` on Android,
   `.foregroundStyle(.red)` on Mac) rather than new custom colors — both already had this
@@ -62,15 +70,6 @@ of settings screens, not a place that benefits from flourish:
 
 ## Iconography
 
-SF Symbols on Mac (already the convention — see `DeviceType.symbolName` in
-`mac/Gossip/Crypto/TrustedDevicesStore.swift`), Material Symbols (`androidx.compose.material.icons`)
-on Android — no custom icon assets. This was already the de facto convention; recorded here so a
-future screen doesn't introduce a one-off custom asset instead.
+SF Symbols on Mac and Material icons on Android, except for Mando's cursor mark.
 
-## What this doc deliberately does not cover
-
-Dark mode: both platforms already get it for free (SwiftUI follows system appearance
-automatically; Android's Material3 `ConnectTheme` defines both a light and dark `ColorScheme`, see
-below) — there is no separate "dark mode design" decision to make beyond making sure the color
-roles above resolve sensibly in both, which Material3's semantic color roles and SwiftUI's system
-colors already handle.
+Verify the home, trackpad and permissions in both light and dark mode.

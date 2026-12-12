@@ -2,6 +2,8 @@
 
 Everything you need to go from nothing to a working Mac ↔ Android setup.
 
+For **Mando** on Android, [build this fork](../README.md#getting-the-fork) on both platforms. The release downloads below are for upstream Gossip. The Android instructions use the fork's labels.
+
 ## Before you start
 
 - **Mac:** macOS 14 or newer. The prebuilt app runs on Apple Silicon and Intel Macs; it has not been tested on an Intel Mac yet
@@ -40,24 +42,24 @@ Everything you need to go from nothing to a working Mac ↔ Android setup.
 - install it
   - Android asks you to allow "install unknown apps" for the app you opened the file with (browser or file manager)
   - it is a side-loaded, self-signed build, not a Play Store app, so Android may warn about it
-- open Gossip; the **Set up Gossip** screen walks you through the rest
+- in this fork the Android app is **Mando**. Open it to connect a device, choose permissions and check hotspot compatibility. A same-key update keeps your pairings.
 
 ### Android permissions
 
 - the setup screen lists these; each unlocks one feature and all are skippable (grant them later under **Settings → Permissions**)
-  - **Post notifications** — shows Gossip's sync notification and lets mirrored notifications from other devices display
+  - **Post notifications** — shows Mando's sync notification, incoming file offers and notifications from other devices
   - **Notification mirroring** (Notification access) — mirrors this device's notifications to paired devices
   - **Do Not Disturb sync** (Do Not Disturb access) — keeps Focus/DND in sync
   - **Bluetooth** — detects nearby trusted devices
   - **Device admin** — lets a paired phone lock this device when it leaves Bluetooth range
-  - **Shizuku (heavily recommended)** — screen mirroring, Universal Control and more need it; see [Setting up Shizuku](setup-shizuku.md)
-- for reliable syncing, let Gossip run in the background: it keeps a foreground service running, and aggressive battery optimisation on some phones can stop it (see [Troubleshooting](troubleshooting.md))
+  - **Shizuku** — screen mirroring, Universal Control and more need it; see [Setting up Shizuku](setup-shizuku.md)
+- for reliable syncing, let Mando run in the background: aggressive battery optimisation on some phones can stop it (see [Troubleshooting](troubleshooting.md))
 
 ## 3. Pair your devices
 
 - **Mac ↔ Android**
   - on the Mac: click the menu bar icon → **Pair New Device…** to show a QR code
-  - on Android: tap **Pair New Device** (or **Scan a QR Code** during setup) and scan it
+  - on Android: tap **Pair a device** (or **Scan a QR code** during setup) and scan it
   - confirm on both screens
 - **Android ↔ Android**
   - on one device: tap **Show QR to Pair** (during setup: **Show My QR Code**)
@@ -72,6 +74,12 @@ Everything you need to go from nothing to a working Mac ↔ Android setup.
 - remove a device any time with **Forget This Device…** in its menu
 
 You can reopen setup later: on Android under **Settings → Devices & pairing**, on the Mac under **Settings… → Devices & setup → Run Setup Again…**.
+
+### Control your Mac from Mando
+
+On the Mac, enable **Phone as trackpad & keyboard** in Gossip and grant Accessibility. In Mando, tap the device name to change targets or **⋮** to edit that pairing. Tap **Trackpad** to move the pointer, or the keyboard key to start typing. Tap once to click, tap with two fingers to right-click, slide two fingers to scroll, or double-tap and hold to drag.
+
+**Send files** offers the selected documents to that device over a direct connection. **Ring** changes to **Stop** while the device rings. **Pause sync** stops synchronization for all pairings. **Sync settings** controls what this phone shares, and **Permissions** shows which Android grants are missing.
 
 ## 4. Check the connection
 
@@ -107,4 +115,4 @@ You can reopen setup later: on Android under **Settings → Devices & pairing**,
   - the Mac app and the Android app both keep their data and pairings
   - Android only accepts an update signed with the same key as the installed app; if a build from another source refuses to install, uninstall first
 - **uninstall Mac:** quit Gossip from the menu bar, then delete `Gossip.app` (this also removes the Gossip Mirroring app); its data lives in `~/Library/Application Support/Connect`
-- **uninstall Android:** remove the app as usual; also remove Gossip from Shizuku's authorised apps if you want
+- **uninstall Android:** remove the app as usual; also remove Mando from Shizuku's authorised apps if you want

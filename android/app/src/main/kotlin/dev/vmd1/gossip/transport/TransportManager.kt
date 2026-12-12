@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.OutputStream
+import java.net.BindException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -610,6 +611,7 @@ class TransportManager(
     private val connecting = ConcurrentHashMap.newKeySet<String>()
     private val nextConn = AtomicLong(1)
     private var serverSocket: ServerSocket? = null
+    private var listenJob: Job? = null
     private var discoveryJob: Job? = null
 
     /** Removes a socket. [notifyEngine] is false when the engine itself asked for the close (it has already forgotten it). */
@@ -685,16 +687,29 @@ class TransportManager(
      *  for a moment even though nothing is genuinely still using it — an uncaught
      *  `BindException` there previously crashed the whole app on a race that clears
      *  itself within milliseconds. */
+    @Synchronized
     fun listen(port: Int = DEFAULT_PORT, discover: Boolean = true) {
         stopListening()
         // [discover] = false is for tests that must control exactly who dials whom (no automatic LAN dialing).
         if (discover) discoveryJob = scope.launch {
             discovery.discover().collect { event -> handleDiscoveryEvent(event) }
         }
-        scope.launch {
-            val server = bindServerSocket(port) ?: return@launch
-            serverSocket = server
-            discovery.startAdvertising(deviceName, server.localPort)
+        listenJob = scope.launch {
+            val server = try {
+                bindServerSocket(port)
+            } catch (e: IOException) {
+                Log.e(TAG, "Could not open a listening socket", e)
+                return@launch
+            }
+            synchronized(this@TransportManager) {
+                // A stop or restart can race the last bind attempt.
+                if (!isActive) {
+                    server.close()
+                    return@launch
+                }
+                serverSocket = server
+                discovery.startAdvertising(deviceName, server.localPort)
+            }
             recomputeConnectionState()
             while (!server.isClosed) {
                 val client = try {
@@ -740,20 +755,10 @@ class TransportManager(
     fun pairingCodeFor(remoteStaticKey: ByteArray): String =
         uniffi.gossip_ffi.pairingCode(identityKeyStore.x25519KeyPair.publicKey, remoteStaticKey)
 
-    private suspend fun bindServerSocket(port: Int): ServerSocket? {
-        repeat(LISTEN_BIND_ATTEMPTS) { attempt ->
-            try {
-                return ServerSocket(port)
-            } catch (e: IOException) {
-                Log.w(TAG, "Failed to bind listen port $port (attempt ${attempt + 1}/$LISTEN_BIND_ATTEMPTS)", e)
-                delay(LISTEN_BIND_RETRY_DELAY_MS)
-            }
-        }
-        Log.e(TAG, "Giving up binding listen port $port after $LISTEN_BIND_ATTEMPTS attempts")
-        return null
-    }
-
+    @Synchronized
     fun stopListening() {
+        listenJob?.cancel()
+        listenJob = null
         discoveryJob?.cancel()
         discoveryJob = null
         discovery.stopAdvertising()
@@ -1035,6 +1040,19 @@ class TransportManager(
 
     companion object {
         const val DEFAULT_PORT = 7913
+
+        internal suspend fun bindServerSocket(port: Int): ServerSocket {
+            for (attempt in 1..LISTEN_BIND_ATTEMPTS) {
+                try {
+                    return ServerSocket(port)
+                } catch (e: IOException) {
+                    if (attempt < LISTEN_BIND_ATTEMPTS) delay(LISTEN_BIND_RETRY_DELAY_MS)
+                    else if (e !is BindException) throw e
+                }
+            }
+            // Gossip may still own 7913. NSD advertises the actual port to LAN peers.
+            return ServerSocket(0)
+        }
 
         /** The two advertisement formats in use: the Mac's (base64 of the first 8 digest bytes) and this app's
          *  (first 16 characters of the unpadded base64 of the whole SHA-256 digest). */

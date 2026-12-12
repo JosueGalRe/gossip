@@ -4,14 +4,16 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
-import java.io.FileInputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
 
 /** A file picked through the share sheet or a document picker, read at arbitrary offsets so a resumed send can start mid-file. */
-class UriFileSource(private val resolver: ContentResolver, private val uri: Uri) : FileSource {
+class UriFileSource(resolver: ContentResolver, uri: Uri) : FileSource {
     override val name: String
     override val size: Long
+    // Opened now, not on the first read: the share sheet's grant is gone by the time the other device accepts.
+    private val pfd: ParcelFileDescriptor
+    private val input: ParcelFileDescriptor.AutoCloseInputStream
 
     init {
         var n = "file"
@@ -23,15 +25,20 @@ class UriFileSource(private val resolver: ContentResolver, private val uri: Uri)
             }
         }
         name = n
-        size = if (s >= 0) s else resolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: 0L
+        pfd = resolver.openFileDescriptor(uri, "r") ?: error("Cannot open the file")
+        input = ParcelFileDescriptor.AutoCloseInputStream(pfd)
+        size = if (s >= 0) s else pfd.statSize
+        if (size < 0) {
+            close()
+            error("The file provider did not report a size")
+        }
     }
 
-    private val pfd: ParcelFileDescriptor by lazy { resolver.openFileDescriptor(uri, "r") ?: error("Cannot open $uri") }
-
-    override fun open(): InputStream = resolver.openInputStream(uri) ?: error("Cannot open $uri")
+    override fun open(): InputStream = ParcelFileDescriptor.AutoCloseInputStream(pfd.dup())
+    override fun close() = input.close()
 
     override fun read(offset: Long, length: Int): ByteArray {
-        val channel = FileInputStream(pfd.fileDescriptor).channel
+        val channel = input.channel
         val buffer = ByteBuffer.allocate(length)
         var position = offset
         while (buffer.hasRemaining()) {

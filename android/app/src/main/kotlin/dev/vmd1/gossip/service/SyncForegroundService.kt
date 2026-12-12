@@ -66,6 +66,7 @@ class SyncForegroundService : Service() {
     private lateinit var lockOnLeaveManager: LockOnLeaveManager
     private lateinit var handoffManager: dev.vmd1.gossip.features.handoff.HandoffManager
     private lateinit var macControls: dev.vmd1.gossip.features.peripheral.MacControls
+    private lateinit var fileTransfers: dev.vmd1.gossip.features.filetransfer.FileTransferHost
     private var shizukuManager: dev.vmd1.gossip.features.hotspot.ShizukuManager? = null
     private var messagesBridge: dev.vmd1.gossip.features.messages.MessagesBridge? = null
     private var smsObserver: android.database.ContentObserver? = null
@@ -372,6 +373,10 @@ class SyncForegroundService : Service() {
         ).also { it.start() }
         // The Mac's media keys in the shade and its lock tile (this fork).
         macControls = dev.vmd1.gossip.features.peripheral.MacControls(applicationContext, transportManager, identity.deviceId, serviceScope)
+        // Files to and from a paired computer (this fork starts what upstream's file transfer leaves unwired).
+        fileTransfers = dev.vmd1.gossip.features.filetransfer.FileTransferHost(
+            applicationContext, transportManager, messageRouter, identity.deviceId, trustedDevices, serviceScope
+        ).also { it.start() }
         // This phone's storage in a computer's Finder, read-only (this fork).
         dev.vmd1.gossip.features.files.PhoneFilesBridge(
             selfId = identity.deviceId,
@@ -726,6 +731,10 @@ class SyncForegroundService : Service() {
                 intent.getStringExtra(EXTRA_KEY)?.let { macControls.press(control.status.value, it) }
                 if (started) return START_STICKY
             }
+            ACTION_FILE_ANSWER -> {
+                intent.getStringExtra(EXTRA_TRANSFER_ID)?.let { fileTransfers.answer(it, intent.getBooleanExtra(EXTRA_ACCEPT, false)) }
+                if (started) return START_STICKY
+            }
         }
         // Paused, and started by something that didn't know (a sticky restart, an old shortcut): stay off.
         if (control.isPaused) {
@@ -824,6 +833,7 @@ class SyncForegroundService : Service() {
         lockOnLeaveManager.stop()
         handoffManager.stop()
         macControls.stop()
+        fileTransfers.stop()
         ringManager.shutdown()
         batterySyncManager.stop()
         networkStateManager?.stop()
@@ -959,6 +969,10 @@ class SyncForegroundService : Service() {
         /** Press [EXTRA_KEY] (a media key or `lock`) on the connected Mac (the Mac controls notification and tile). */
         const val ACTION_MAC_KEY = "dev.vmd1.gossip.MAC_KEY"
         const val EXTRA_KEY = "key"
+        /** Accept ([EXTRA_ACCEPT]) or decline the file offered as [EXTRA_TRANSFER_ID] (its notification's actions). */
+        const val ACTION_FILE_ANSWER = "dev.vmd1.gossip.FILE_ANSWER"
+        const val EXTRA_TRANSFER_ID = "transferId"
+        const val EXTRA_ACCEPT = "accept"
         private const val CHANNEL_ID = "connect_sync"
         private const val QUIET_CHANNEL_ID = "connect_sync_quiet"
         private const val ACTION_STOP_RING = "dev.vmd1.gossip.STOP_RING"

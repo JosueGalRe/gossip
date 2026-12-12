@@ -29,6 +29,8 @@ class FileTransferManagerTest {
     @After fun cleanup() { scope.cancel(); tmp.deleteRecursively() }
 
     private class FileSrc(private val f: File) : FileSource {
+        val closed = AtomicBoolean()
+        override fun close() { closed.set(true) }
         override val name = f.name
         override val size = f.length()
         override fun open(): InputStream = f.inputStream()
@@ -73,11 +75,13 @@ class FileTransferManagerTest {
     @Test fun aFileGoesThroughIntact() {
         val (a, b) = pair()
         val src = randomFile(5 * 1024 * 1024 + 123)
-        runBlocking { a.manager.sendFile("b", FileSrc(src)) }
+        val source = FileSrc(src)
+        runBlocking { a.manager.sendFile("b", source) }
         await("received") { b.saved.isNotEmpty() }
         assertEquals("src.bin", b.saved[0].first)
         assertArrayEquals(src.readBytes(), b.saved[0].second)
         await("sender done") { a.changes.any { it.state == "done" } }
+        assertTrue(source.closed.get())
         assertEquals(1, b.saved.size)
     }
 
@@ -91,10 +95,13 @@ class FileTransferManagerTest {
 
     @Test fun decliningRejectsAndSavesNothing() {
         val (a, b) = pair(autoAccept = false)
-        runBlocking { a.manager.sendFile("b", FileSrc(randomFile(2048))) }
+        val source = FileSrc(randomFile(2048))
+        runBlocking { a.manager.sendFile("b", source) }
         await("offer") { b.offers.isNotEmpty() }
+        assertFalse(source.closed.get())
         b.manager.respond(b.offers[0].transferId, false)
         await("rejected") { a.changes.any { it.state == "rejected" } }
+        assertTrue(source.closed.get())
         assertTrue(b.saved.isEmpty())
     }
 

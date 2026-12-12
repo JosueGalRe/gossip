@@ -219,6 +219,8 @@ class NotificationListenerImpl : NotificationListenerService() {
         // mirror any other notification this app posts (e.g. a manual "Send Test Notification" button), so that
         // button is actually useful for testing the mirroring pipeline end to end.
         if (sbn.packageName == packageName && sbn.id == SyncForegroundService.NOTIFICATION_ID) return false
+        // A computer must not be shown, or answer for the user, the offer it just made (this fork).
+        if (sbn.packageName == packageName && sbn.id == dev.vmd1.gossip.features.filetransfer.FileTransferHost.NOTIFICATION_ID) return false
         // Never re-mirror a notification this app itself posted to mirror some OTHER device's notification, see
         // EXTRA_IS_MIRROR's doc for why this must be a content-based check, not a package/id exclusion.
         if (sbn.notification.extras.getBoolean(EXTRA_IS_MIRROR, false)) return false

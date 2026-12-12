@@ -35,6 +35,7 @@ interface FileSource {
     fun open(): InputStream
     /** [length] bytes starting at [offset]. */
     fun read(offset: Long, length: Int): ByteArray
+    fun close() {}
 }
 
 /**
@@ -94,7 +95,10 @@ class FileTransferManager(
     fun shutdown() {
         messageRouter.unregister(handler)
         reofferJob?.cancel()
-        outgoing.values.forEach { it.sender?.cancel() }
+        outgoing.values.forEach {
+            it.sender?.cancel()
+            if (outgoing.remove(it.id, it)) runCatching { it.source.close() }
+        }
         synchronized(incoming) { incoming.values.forEach { runCatching { it.file?.close() }; it.file = null } }
     }
 
@@ -182,6 +186,8 @@ class FileTransferManager(
 
     private suspend fun onOffer(sender: String, p: JsonObject) {
         val id = str(p, "transferId") ?: return
+        // The wire UUID doubles as the name of a resumable partial file.
+        if (!TRANSFER_ID.matches(id)) return
         if (synchronized(finished) { id in finished }) { send(sender, "file.complete", buildJsonObject { put("transferId", id); put("ok", true) }); return }
         incoming[id]?.let { known -> if (known.peerId == sender && known.accepted) sendAccept(known); return } // never prompt twice
         val size = p["size"]?.jsonPrimitive?.longOrNull ?: return
@@ -297,13 +303,18 @@ class FileTransferManager(
         scope.launch { runCatching { sendEnvelope(envelope(peer, type, payload), null) } }
     }
 
-    private fun changed(t: Outgoing) = onChanged(TransferInfo(t.id, t.peerId, t.source.name, t.source.size, true, t.state, t.sent))
+    private fun changed(t: Outgoing) {
+        val state = t.state
+        if (state !in ACTIVE && outgoing.remove(t.id, t)) runCatching { t.source.close() }
+        onChanged(TransferInfo(t.id, t.peerId, t.source.name, t.source.size, true, state, t.sent))
+    }
     private fun incomingChanged(t: Incoming) {
         val bytes = synchronized(t) { t.received.size.toLong() * t.chunkSize }
         onChanged(TransferInfo(t.id, t.peerId, t.name, t.size, false, if (t.accepted) "receiving" else "offered", minOf(bytes, t.size)))
     }
 
     companion object {
+        private val TRANSFER_ID = Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
         private const val TAG = "FileTransfer"
         private val ACTIVE = setOf("offered", "sending", "waiting")
         private const val GIVE_UP_MS = 10 * 60 * 1000L

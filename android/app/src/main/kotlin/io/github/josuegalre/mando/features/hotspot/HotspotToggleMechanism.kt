@@ -205,7 +205,7 @@ object ShizukuHotspotMechanism : HotspotToggleMechanism {
                     }
                 }
                 if (enable) {
-                    val request = TetheringManagerHidden.TetheringRequest.Builder(TETHERING_WIFI)
+                    val request = TetheringManagerHidden.TetheringRequest.Builder(TetheringManagerHidden.TETHERING_WIFI)
                         .setExemptFromEntitlementCheck(true)
                         .setShouldShowEntitlementUi(false)
                         .build()

@@ -111,6 +111,13 @@ class HotspotGattServer(
     }
 
     private val callback = object : BluetoothGattServerCallback() {
+        private fun acknowledge(device: BluetoothDevice, requestId: Int, offset: Int) = try {
+            gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, null) == true
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Bluetooth permission lost during write: ${e.message}")
+            false
+        }
+
         override fun onCharacteristicWriteRequest(
             device: BluetoothDevice,
             requestId: Int,
@@ -120,9 +127,7 @@ class HotspotGattServer(
             offset: Int,
             value: ByteArray
         ) {
-            if (responseNeeded) {
-                gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, null)
-            }
+            if (responseNeeded && !acknowledge(device, requestId, offset)) return
             if (characteristic.uuid != HotspotGattProtocol.REQUEST_CHARACTERISTIC_UUID) return
 
             // Bound per-address state: any BLE device can write here.
@@ -150,9 +155,7 @@ class HotspotGattServer(
             offset: Int,
             value: ByteArray
         ) {
-            if (responseNeeded) {
-                gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, null)
-            }
+            if (responseNeeded) acknowledge(device, requestId, offset)
         }
 
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {

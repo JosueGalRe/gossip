@@ -96,6 +96,8 @@ final class FileTransferManagerTests: XCTestCase {
         wait("offer") { b.read { !b.offers.isEmpty } }
         b.manager.respond(b.read { b.offers[0].transferId }, accept: false)
         wait("rejected") { a.read { a.changes.contains { $0.state == "rejected" } } }
+        wait("receiver clears prompt") { b.read { b.changes.last?.state == "rejected" } }
+        XCTAssertEqual(b.read { b.changes.first?.state }, "offered")
         XCTAssertTrue(b.read { b.saved.isEmpty })
     }
 
@@ -105,6 +107,16 @@ final class FileTransferManagerTests: XCTestCase {
         wait("offer") { b.read { !b.offers.isEmpty } }
         Thread.sleep(forTimeInterval: 0.6) // the sender re-offers every 150 ms while unanswered
         XCTAssertEqual(b.read { b.offers.count }, 1)
+    }
+
+    func testCancellingAnIncomingOfferClearsItOnBothSides() throws {
+        let (a, b) = pair(autoAccept: false)
+        let id = try a.manager.sendFile(to: "b", url: try randomFile(2048))
+        wait("offer") { b.read { !b.offers.isEmpty } }
+        b.manager.cancel(id)
+        wait("sender cancelled") { a.read { a.changes.last?.state == "cancelled" } }
+        wait("receiver cancelled") { b.read { b.changes.last?.state == "cancelled" } }
+        XCTAssertTrue(b.read { b.saved.isEmpty })
     }
 
     func testADroppedConnectionResumesFromWhereItStopped() throws {

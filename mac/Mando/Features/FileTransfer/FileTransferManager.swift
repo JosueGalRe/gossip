@@ -18,6 +18,7 @@ struct FileTransferInfo: Equatable {
     /// offered | receiving | sending | waiting | done | failed | rejected | cancelled
     let state: String
     let bytes: Int64
+    var finished: Bool { ["done", "failed", "rejected", "cancelled"].contains(state) }
 }
 
 /// File transfer (`docs/plans/file-transfer.md`, `schema/message-types.md`'s `file.*` rows): the Mac half of the protocol the
@@ -170,6 +171,7 @@ final class FileTransferManager {
             if let i = incoming.removeValue(forKey: transferId) {
                 i.promptTimeout?.cancel(); discard(i)
                 send(i.peerId, "file.cancel", ["transferId": .string(i.id)])
+                incomingChanged(i, state: "cancelled")
             }
         }
     }
@@ -179,12 +181,12 @@ final class FileTransferManager {
         queue.async { [self] in
             guard let t = incoming[transferId], !t.accepted else { return }
             t.promptTimeout?.cancel()
-            if !accept { incoming[transferId] = nil; reject(t.peerId, transferId, "declined"); return }
+            if !accept { decline(t, reason: "declined"); return }
             // Whole chunks left in a .part file (a dropped connection, an app restart) are kept: that is what `next` resumes from.
             let existing = (try? FileManager.default.attributesOfItem(atPath: t.part.path)[.size] as? NSNumber)?.int64Value ?? 0
             let have = Int(min(existing / Int64(t.chunkSize), Int64(FileTransferRules.chunkCount(size: t.size, chunkSize: t.chunkSize))))
             if !FileManager.default.fileExists(atPath: t.part.path) { FileManager.default.createFile(atPath: t.part.path, contents: nil) }
-            guard let handle = try? FileHandle(forUpdating: t.part) else { incoming[transferId] = nil; reject(t.peerId, transferId, "no_space"); return }
+            guard let handle = try? FileHandle(forUpdating: t.part) else { decline(t, reason: "no_space"); return }
             try? handle.truncate(atOffset: UInt64(min(t.size, Int64(have) * Int64(t.chunkSize))))
             t.handle = handle
             t.received = Set(0..<have)
@@ -214,33 +216,45 @@ final class FileTransferManager {
         }
     }
 
+    // A queued sender update must not undo a cancellation or a fast file.complete.
+    private func senderProgress(_ t: Outgoing, sent: Int64, waiting: Bool = false) {
+        queue.async { [self] in
+            guard t.state == "sending" else { return }
+            t.sent = max(t.sent, sent)
+            if waiting { t.state = "waiting" }
+            changed(t)
+        }
+    }
+
     private func startSending(_ t: Outgoing, from: Int) {
         t.sender?.cancel()
         t.state = "sending"
+        changed(t)
         t.sender = Task.detached { [weak self] in
             guard let self else { return }
+            var sent = min(Int64(from) * Int64(FileTransferRules.chunkSize), t.size)
+            defer { if !Task.isCancelled { self.senderProgress(t, sent: sent, waiting: true) } }
             let count = FileTransferRules.chunkCount(size: t.size)
-            guard let reader = try? FileHandle(forReadingFrom: t.url) else { self.queue.async { t.state = "waiting" }; return }
+            guard let reader = try? FileHandle(forReadingFrom: t.url) else { return }
             defer { try? reader.close() }
             var i = from
             while i < count, !Task.isCancelled {
                 while self.pendingOutboundBytes() > Self.maxQueued {
-                    if !self.isConnected(t.peerId) { self.queue.async { t.state = "waiting"; self.changed(t) }; return }
+                    if !self.isConnected(t.peerId) { return }
                     try? await Task.sleep(nanoseconds: 20_000_000)
                     if Task.isCancelled { return }
                 }
-                if !self.isConnected(t.peerId) { self.queue.async { t.state = "waiting"; self.changed(t) }; return }
+                if !self.isConnected(t.peerId) { return }
                 let length = FileTransferRules.chunkLength(size: t.size, chunkSize: FileTransferRules.chunkSize, index: i)
                 try? reader.seek(toOffset: UInt64(i) * UInt64(FileTransferRules.chunkSize))
-                guard let data = try? reader.read(upToCount: length), data.count == length else { self.queue.async { t.state = "waiting" }; return }
+                guard let data = try? reader.read(upToCount: length), data.count == length else { return }
                 let envelope = Envelope(type: "file.chunk", senderId: self.selfId, recipientId: t.peerId, hasRawFollowup: true,
                                         payload: .object(["transferId": .string(t.id), "index": .number(Double(i))]))
-                do { try self.sendEnvelope(envelope, data) } catch { self.queue.async { t.state = "waiting"; self.changed(t) }; return }
-                let end = Int64(i) * Int64(FileTransferRules.chunkSize) + Int64(length)
-                self.queue.async { t.sent = max(t.sent, end); if i % 4 == 0 { self.changed(t) } }
+                do { try self.sendEnvelope(envelope, data) } catch { return }
+                sent += Int64(length)
+                if i % 4 == 0 { self.senderProgress(t, sent: sent) }
                 i += 1
             }
-            if !Task.isCancelled { self.queue.async { t.state = "waiting"; self.changed(t) } } // waiting for file.complete
         }
     }
 
@@ -262,12 +276,18 @@ final class FileTransferManager {
         // Decline is the default after two minutes.
         let timeout = DispatchWorkItem { [weak self, weak t] in
             guard let self, let t, !t.accepted, self.incoming[id] === t else { return }
-            self.incoming[id] = nil
-            self.reject(sender, id, "declined")
+            self.decline(t, reason: "declined")
         }
         t.promptTimeout = timeout
         queue.asyncAfter(deadline: .now() + offerAnswerTimeout, execute: timeout)
+        incomingChanged(t, state: "offered")
         onOffer(IncomingFileOffer(transferId: id, peerId: sender, peerName: t.peerName, name: name, size: size))
+    }
+
+    private func decline(_ t: Incoming, reason: String) {
+        incoming[t.id] = nil
+        reject(t.peerId, t.id, reason)
+        incomingChanged(t, state: reason == "declined" ? "rejected" : "failed")
     }
 
     private func sendAccept(_ t: Incoming) {
@@ -354,8 +374,8 @@ final class FileTransferManager {
         onChanged(FileTransferInfo(transferId: t.id, peerId: t.peerId, name: t.name, size: t.size, outgoing: true, state: t.state, bytes: t.sent))
     }
 
-    private func incomingChanged(_ t: Incoming) {
+    private func incomingChanged(_ t: Incoming, state: String = "receiving") {
         let bytes = min(Int64(t.received.count) * Int64(t.chunkSize), t.size)
-        onChanged(FileTransferInfo(transferId: t.id, peerId: t.peerId, name: t.name, size: t.size, outgoing: false, state: t.accepted ? "receiving" : "offered", bytes: bytes))
+        onChanged(FileTransferInfo(transferId: t.id, peerId: t.peerId, name: t.name, size: t.size, outgoing: false, state: state, bytes: bytes))
     }
 }

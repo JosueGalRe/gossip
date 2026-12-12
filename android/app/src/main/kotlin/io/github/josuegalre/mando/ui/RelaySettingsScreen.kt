@@ -9,9 +9,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -20,9 +24,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -91,87 +100,83 @@ fun ColumnScope.RelaySettingsContent(settings: RelaySettings, state: RelayUiStat
     val enabled by settings.enabled.collectAsState()
     val customUrl by settings.customUrl.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
-    var text by remember { mutableStateOf(customUrl) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val focus = LocalFocusManager.current
+    var draft by rememberSaveable { mutableStateOf<String?>(null) }
+    val text = draft ?: customUrl
+    val trimmed = text.trim()
+    val result = remember(trimmed) { trimmed.takeIf { it.isNotEmpty() }?.let { RelayEndpointPolicy.normalizeOrigin(it) } }
+    val error = (result as? RelayEndpointPolicy.Result.Error)?.let { relayFailureMessage(it.failure) }
+    val changed = trimmed != customUrl
+    val origin = (result as? RelayEndpointPolicy.Result.Ok)?.origin.orEmpty()
 
     fun commit() {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) {
-            settings.setCustomUrl("")
-            error = null
-            return
-        }
-        when (val result = RelayEndpointPolicy.normalizeOrigin(trimmed)) {
-            is RelayEndpointPolicy.Result.Ok -> {
-                text = result.origin
-                settings.setCustomUrl(result.origin)
-                error = null
-            }
-            is RelayEndpointPolicy.Result.Error -> error = relayFailureMessage(result.failure)
-        }
+        if (error != null) return
+        settings.setCustomUrl(origin)
+        draft = null
+        focus.clearFocus()
     }
-    // A typed address that was never confirmed would otherwise be lost silently when leaving the page.
-    DisposableEffect(Unit) { onDispose { if (text.trim() != customUrl && error == null) commit() } }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text("Relay (connect when not on the same network)", style = MaterialTheme.typography.bodyLarge)
-            Text(
-                "Keeps your paired devices connected over the internet when they are not on the same network. " +
-                    "Same-network connections are always preferred.",
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-        Switch(checked = enabled, onCheckedChange = { settings.setEnabled(it) })
+    // Only save a local edit on exit. A peer can update the saved address while this page is open.
+    val pending by androidx.compose.runtime.rememberUpdatedState(origin.takeIf { draft != null && changed && error == null })
+    DisposableEffect(settings) {
+        onDispose { pending?.let(settings::setCustomUrl) }
     }
-
-    OutlinedTextField(
-        value = text,
-        onValueChange = { text = it; error = null },
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text("Custom relay address (optional)") },
-        placeholder = { Text("wss://relay.example.com") },
-        singleLine = true,
-        isError = error != null,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { commit() })
-    )
-    error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-    if (text.trim() != customUrl) TextButton(onClick = { commit() }) { Text("Save address") }
 
     val directoryService = remember(context) { RelayDirectoryService.getInstance(context) }
     val directory by directoryService.state.collectAsState()
     val resolution = RelayEndpointPolicy.resolve(customUrl, directory.cachedOrigin, directory.isFresh)
-    val hasOrigin = resolution != null
-    val status by (state?.status?.collectAsState() ?: remember { mutableStateOf("disabled") })
-    val idle by (state?.idle?.collectAsState() ?: remember { mutableStateOf(false) })
-    val errorCode by (state?.errorCode?.collectAsState() ?: remember { mutableStateOf<String?>(null) })
-    if (resolution != null) {
-        Column {
-            Text("Relay server", style = MaterialTheme.typography.labelMedium)
-            Text("${resolution.host} (${RelaySourceText.label(resolution.source)})", style = MaterialTheme.typography.bodyMedium)
-        }
-        if (!RelayEndpointPolicy.isDirectoryPlaceholder()) {
-            Column {
-                Text("Directory last checked", style = MaterialTheme.typography.labelMedium)
-                Text(RelaySourceText.lastCheck(directory.lastSuccessMs), style = MaterialTheme.typography.bodyMedium)
+    val status = state?.status.collectWhileBound()
+    val idle = state?.idle.collectWhileBound() ?: false
+    val errorCode = state?.errorCode.collectWhileBound()
+    val colors = MaterialTheme.colorScheme
+    SettingsGroup {
+        SettingSwitch("Use relay", "Stay connected across networks. Mando prefers a local connection.",
+            enabled, settings::setEnabled)
+        Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Icon(Icons.Default.Dns, null, tint = colors.primary)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    if (enabled && status == null) "Waiting for sync"
+                    else RelayStatusText.line(enabled, resolution != null, status.orEmpty(), idle, errorCode),
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleSmall
+                )
+                if (resolution != null) {
+                    Text("${resolution.host} · ${RelaySourceText.label(resolution.source)}",
+                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                }
+                if (!RelayEndpointPolicy.isDirectoryPlaceholder()) {
+                    Text("Directory checked: ${RelaySourceText.lastCheck(directory.lastSuccessMs)}",
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
             }
         }
     }
+    Text("Server", style = MaterialTheme.typography.titleMedium, color = colors.primary)
     Column {
-        Text("Status", style = MaterialTheme.typography.labelMedium)
-        Text(RelayStatusText.line(enabled, hasOrigin, status, idle, errorCode), style = MaterialTheme.typography.bodyMedium)
+        OutlinedTextField(
+            value = text, onValueChange = { draft = it.takeUnless { address -> address == customUrl } },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Custom address") }, placeholder = { Text("wss://relay.example.com") },
+            supportingText = { Text(error ?: "Leave blank to use the directory. Mando keeps the last address for offline use.") },
+            singleLine = true, isError = error != null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { commit() })
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            if (changed) {
+                TextButton(onClick = { draft = null; focus.clearFocus() }) { Text("Undo") }
+                FilledTonalButton(onClick = ::commit, enabled = error == null) {
+                    Text(if (trimmed.isEmpty()) "Use directory" else "Save address")
+                }
+            } else if (customUrl.isNotEmpty()) {
+                TextButton(onClick = { draft = null; settings.setCustomUrl("") }) { Text("Use directory") }
+            }
+        }
     }
-
-    Text(
-        "The relay sees which network addresses connect and when, and how much data flows, but not what you send: " +
-            "everything is end-to-end encrypted between your devices. Screen mirroring and Universal Control only work " +
-            "on the same network. The relay address is looked up from a small directory so it can move without an app " +
-            "update; the last answer is kept and used when the directory is unreachable. A custom address overrides it.",
-        style = MaterialTheme.typography.bodySmall
-    )
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(Icons.Default.Lock, null, tint = colors.onSurfaceVariant)
+        Text("Your devices encrypt content end to end. The relay can see network addresses, timing and data volume.",
+            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+    }
+    Text("Screen mirroring and Universal Control still need the same network.",
+        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
 }

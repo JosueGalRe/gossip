@@ -8,20 +8,25 @@ import android.content.ServiceConnection
 import android.os.Bundle
 import android.os.IBinder
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,11 +34,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import io.github.josuegalre.mando.crypto.IdentityKeyStore
+import io.github.josuegalre.mando.protocol.PairingCode
 import io.github.josuegalre.mando.protocol.detectDeviceType
 import io.github.josuegalre.mando.service.SyncForegroundService
+import io.github.josuegalre.mando.ui.SettingsPageScaffold
+import io.github.josuegalre.mando.ui.theme.ConnectTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Shows this device's own pairing QR (this device plays the Noise_IK *responder* role —
@@ -57,6 +69,7 @@ class ShowQrActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         IdentityKeyStore.ensureInitialized(applicationContext)
         bindTransportService()
     }
@@ -66,18 +79,17 @@ class ShowQrActivity : ComponentActivity() {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
                 val local = binder as? SyncForegroundService.LocalBinder ?: return
                 boundService = local.service()
+                if (viewModel.uiState.value == ShowQrUiState.Idle) viewModel.startShowingQr()
                 setContent {
-                    io.github.josuegalre.mando.ui.theme.ConnectTheme {
-                        Surface(modifier = Modifier.fillMaxSize()) {
-                            ShowQrScreen(
-                                viewModel = viewModel,
-                                onDone = { setResult(RESULT_OK); finish() },
-                                onCancel = { viewModel.reset(); setResult(RESULT_CANCELED); finish() }
-                            )
-                        }
+                    ConnectTheme {
+                        ShowQrScreen(
+                            viewModel = viewModel,
+                            onDone = { setResult(RESULT_OK); finish() },
+                            onCode = { viewModel.reset(); switchToCodePairing() },
+                            onCancel = { finish() }
+                        )
                     }
                 }
-                viewModel.startShowingQr()
             }
 
             override fun onServiceDisconnected(name: ComponentName?) {
@@ -95,59 +107,50 @@ class ShowQrActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ShowQrScreen(viewModel: ShowQrViewModel, onDone: () -> Unit, onCancel: () -> Unit) {
+private fun ShowQrScreen(viewModel: ShowQrViewModel, onDone: () -> Unit, onCode: () -> Unit, onCancel: () -> Unit) {
     val state by viewModel.uiState.collectAsState()
-
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+    val confirming = state is ShowQrUiState.ConfirmingTrust
+    BackHandler(enabled = confirming) { viewModel.rejectTrust() }
+    SettingsPageScaffold(if (confirming) "Verify device" else "My QR code",
+        onBack = { if (confirming) viewModel.rejectTrust() else onCancel() }) {
         when (val current = state) {
-            is ShowQrUiState.Idle -> Text("Preparing pairing code…")
+            ShowQrUiState.Idle -> PairingProgress("Preparing QR code…")
             is ShowQrUiState.ShowingQr -> {
-                val bitmap = remember(current.payload) { QRCodeGenerator.bitmap(current.payload) }
-                Text("Scan this on another device to pair", style = MaterialTheme.typography.titleMedium)
-                Image(bitmap = bitmap.asImageBitmap(), contentDescription = "Pairing QR code")
-                val context = androidx.compose.ui.platform.LocalContext.current
-                androidx.compose.material3.TextButton(onClick = {
-                    context.startActivity(android.content.Intent(context, CodePairActivity::class.java))
-                    onCancel()
-                }) { Text("No camera? Pair with a code") }
-                androidx.compose.material3.OutlinedButton(onClick = onCancel) { Text("Cancel") }
+                var bitmap by remember(current.payload) { mutableStateOf<ImageBitmap?>(null) }
+                LaunchedEffect(current.payload) {
+                    bitmap = withContext(Dispatchers.Default) { QRCodeGenerator.bitmap(current.payload).asImageBitmap() }
+                }
+                Text("On your other device, open Mando and scan this code. Keep both devices on the same network.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Surface(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 360.dp).fillMaxWidth().aspectRatio(1f),
+                    shape = RoundedCornerShape(24.dp), color = Color.White) {
+                    Box(contentAlignment = Alignment.Center) {
+                        val qr = bitmap
+                        if (qr == null) CircularProgressIndicator()
+                        else Image(qr, "Pairing QR code", Modifier.fillMaxWidth())
+                    }
+                }
+                Text(current.payload.responderDeviceName, Modifier.align(Alignment.CenterHorizontally),
+                    style = MaterialTheme.typography.titleMedium)
+                OutlinedButton(onClick = onCode, modifier = Modifier.fillMaxWidth()) { Text("Pair with a code instead") }
             }
             is ShowQrUiState.ConfirmingTrust -> {
-                Text("Waiting for confirmation…")
-                var entered by remember { mutableStateOf("") }
-                AlertDialog(
-                    onDismissRequest = { viewModel.rejectTrust() },
-                    title = { Text("Trust this device?") },
-                    text = {
-                        Column {
-                            Text("${current.deviceName} wants to pair with this device.\n\nType the 6-digit code shown on that device. Only continue if you are looking at it right now.")
-                            OutlinedTextField(value = entered, onValueChange = { entered = it.take(7) }, singleLine = true, label = { Text("123 456") })
-                        }
-                    },
-                    confirmButton = {
-                        Button(
-                            onClick = { viewModel.confirmTrust() },
-                            enabled = io.github.josuegalre.mando.protocol.PairingCode.entryMatches(entered, current.code)
-                        ) { Text("Confirm") }
-                    },
-                    dismissButton = {
-                        Button(onClick = { viewModel.rejectTrust() }) { Text("Reject") }
-                    }
-                )
+                var entered by remember(current) { mutableStateOf("") }
+                val matches = PairingCode.entryMatches(entered, current.code)
+                Text("Trust ${current.deviceName}?", style = MaterialTheme.typography.titleLarge)
+                Text("Enter the code you see on that device. Reject the request if you didn’t scan the QR code.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                PairingCodeField(entered, { entered = it }, numeric = true, valid = matches)
+                Button(onClick = viewModel::confirmTrust, enabled = matches, modifier = Modifier.fillMaxWidth()) {
+                    Text("Trust and pair")
+                }
+                TextButton(onClick = viewModel::rejectTrust, modifier = Modifier.fillMaxWidth()) { Text("Reject") }
             }
+            ShowQrUiState.Connecting -> PairingProgress("Connecting…")
             is ShowQrUiState.Success -> {
-                Text("Paired with ${current.deviceName}", style = MaterialTheme.typography.titleMedium)
-                // Both sides are paired: carry straight on to the next step.
-                androidx.compose.runtime.LaunchedEffect(Unit) { onDone() }
+                LaunchedEffect(Unit) { onDone() }
             }
-            is ShowQrUiState.Failed -> {
-                Text("Pairing failed: ${current.reason}", style = MaterialTheme.typography.titleMedium)
-                Button(onClick = { viewModel.startShowingQr() }) { Text("Try again") }
-            }
+            is ShowQrUiState.Failed -> PairingFailure(current.reason, viewModel::startShowingQr)
         }
     }
 }

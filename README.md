@@ -130,7 +130,7 @@ Install `Mando.apk` or `Mando-debug.apk` from your build. Allow "install unknown
 
 **3. Pair**
 
-Mac menu bar → **Settings → Pair New Device…** shows a QR code. Scan it in Mando on Android, then confirm on both screens.
+Mac menu bar → **Settings → Pair New Device…** shows a QR code. In Mando on Android, choose **Scan a QR code** during setup or in **Settings → Devices & pairing**. Enter the six digits from Android on your Mac to confirm.
 
 No camera? Use **Pair with a code** and type the 8-character code.
 

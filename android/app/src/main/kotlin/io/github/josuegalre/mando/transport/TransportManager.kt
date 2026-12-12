@@ -450,12 +450,14 @@ class TransportManager(
         discovery.setPairingMode(false)
     }
 
+    internal fun isValidPairingCode(code: String) = engineLock.withLock { bridge.isValidPairingCode(code) }
+
     /**
      * This is the already-paired device: [code] was typed here. Finds the device showing one on the network and runs the
      * exchange; the outcome arrives on [codePairingEvents].
      */
     fun enterCode(code: String) {
-        if (!engineLock.withLock { bridge.isValidPairingCode(code) }) {
+        if (!isValidPairingCode(code)) {
             _codePairing.tryEmit(CodePairingEvent.Rejected)
             return
         }

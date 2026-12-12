@@ -147,11 +147,13 @@
         <activity
             android:name=".pairing.ShowQrActivity"
             android:exported="false"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
 
         <activity
             android:name=".pairing.CodePairActivity"
             android:exported="false"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
 
         <service

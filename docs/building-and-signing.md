@@ -171,7 +171,7 @@ off and on. The Mac-to-Android relay test is `mac/scripts/e2e-relay-emulator.sh`
 ## Relay (Android)
 
 The Android app reaches paired devices that are not on the same network through the same relay. It is off by default;
-**Settings → Relay** has the toggle "Relay (connect when not on the same network)", an optional custom address (same
+**Settings → Relay** has the toggle "Use relay", an optional custom address (same
 validation as on the Mac; the keyboard's Done key or "Save address" commits it), the relay server in use with its source
 (`custom`, `directory`, `cached (offline)`, `default`) and the directory's last check, a status line and the privacy note.
 As on the Mac, the default is `wss://gossip.vmd1.dev` and the relay directory URL is one constant,

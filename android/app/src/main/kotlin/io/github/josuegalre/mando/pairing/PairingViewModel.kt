@@ -114,7 +114,7 @@ class PairingViewModel(
                 findPeer(payload.responderDeviceId)
             }
             if (peer == null || peer.host == null) {
-                failWith("Could not find ${payload.responderDeviceId} on the local network")
+                failWith("Couldn’t find ${payload.responderDeviceName}. Check that both devices are on the same network.")
                 return@launch
             }
 

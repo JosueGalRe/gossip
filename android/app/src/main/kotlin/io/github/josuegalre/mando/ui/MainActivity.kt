@@ -18,12 +18,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,7 +31,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.github.josuegalre.mando.crypto.IdentityKeyStore
@@ -44,14 +38,19 @@ import io.github.josuegalre.mando.crypto.TrustedDevicesStore
 import io.github.josuegalre.mando.features.filetransfer.FileTransferHolder
 import io.github.josuegalre.mando.features.hotspot.ShizukuManager
 import io.github.josuegalre.mando.features.proximity.LockOnLeaveManager
+import io.github.josuegalre.mando.features.settings.Feature
+import io.github.josuegalre.mando.features.settings.FeatureSettings
 import io.github.josuegalre.mando.onboarding.OnboardingActivity
 import io.github.josuegalre.mando.onboarding.OnboardingPreferences
+import io.github.josuegalre.mando.pairing.CodePairActivity
+import io.github.josuegalre.mando.pairing.PairingMethods
 import io.github.josuegalre.mando.pairing.QRScanActivity
 import io.github.josuegalre.mando.pairing.ShowQrActivity
 import io.github.josuegalre.mando.protocol.DeviceType
 import io.github.josuegalre.mando.protocol.detectDeviceType
 import io.github.josuegalre.mando.service.SyncForegroundService
 import io.github.josuegalre.mando.transport.ConnectionState
+import io.github.josuegalre.mando.transport.DeviceConnectivity
 import io.github.josuegalre.mando.transport.TransportManagerHolder
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
@@ -432,6 +431,8 @@ fun ConnectHomeScreen(
     fun open(page: SettingsPage) { path = path + page }
     fun back() { path = path.dropLast(1) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var settingsForId by rememberSaveable { mutableStateOf<String?>(null) }
+    val gossipStatus by mandoControl.status.collectAsState()
     val isPhone = myDeviceType == DeviceType.ANDROID_PHONE
     val shizuku = shizukuStateProvider().collectWhileBound()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -490,38 +491,41 @@ fun ConnectHomeScreen(
             }
 
             SettingsPage.DEVICES -> SettingsPageScaffold("Devices & pairing", onBack = ::back) {
-                Button(onClick = onPairNewDevice) { Text("Pair New Device") }
-                Button(onClick = onShowQrToPair) { Text("Show QR to Pair") }
-                androidx.compose.material3.TextButton(onClick = onRunSetupAgain) { Text("Run Setup Again") }
+                if (gossipStatus.paused) {
+                    SettingsGroup {
+                        SettingsMenuRow("Resume sync", "Sync needs to be running to pair devices") { mandoControl.resume() }
+                    }
+                } else {
+                    Text("Keep both devices on the same network.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    PairingMethods(onPairNewDevice, onShowQrToPair) {
+                        context.startActivity(Intent(context, CodePairActivity::class.java))
+                    }
+                }
+                if (devices.isNotEmpty()) {
+                    val direct = directDeviceIdsProvider().collectWhileBound().orEmpty()
+                    val mesh = meshDeviceIdsProvider().collectWhileBound().orEmpty()
+                    val relay = relayedDeviceIdsProvider().collectWhileBound().orEmpty()
+                    Text("Paired devices", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                    SettingsGroup {
+                        devices.forEach { device ->
+                            val id = device.deviceId
+                            val status = connectionLabel(DeviceConnectivity.classify(id, direct, mesh, relay), gossipStatus.paused)
+                            SettingsMenuRow(device.deviceName, status, device.deviceType.icon) { settingsForId = id }
+                        }
+                    }
+                }
+                SettingsGroup {
+                    SettingsMenuRow("Run setup again", "Review pairing and permissions", onClick = onRunSetupAgain)
+                }
             }
 
             SettingsPage.NOTIFICATIONS -> SettingsPageScaffold("Notifications", onBack = ::back) {
-                if (!notificationAccessGranted) {
-                    Text(
-                        "Grant notification access so your Android notifications can be mirrored to your paired devices.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Button(onClick = {
-                        onEnableNotificationAccess()
-                        notificationAccessGranted = isNotificationAccessGranted()
-                    }) {
-                        Text("Enable Notification Mirroring")
-                    }
-                } else {
-                    Text("Notification mirroring is enabled.", style = MaterialTheme.typography.bodySmall)
-                    val forwardSettings = io.github.josuegalre.mando.features.notifications.NotificationForwardSettings.getInstance(context)
-                    val blockedCount by forwardSettings.blocked.collectAsState()
-                    SettingsMenuRow(
-                        "Apps",
-                        if (blockedCount.isEmpty()) "All apps are forwarded" else "${blockedCount.size} apps are not forwarded"
-                    ) { open(SettingsPage.NOTIFICATION_APPS) }
-                    Button(onClick = onSendTestNotification) { Text("Send Test Notification") }
-                    Text(
-                        "Posts a local notification — a quick way to confirm the mirroring " +
-                            "pipeline reaches your paired devices without waiting for a real app to notify you.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
+                NotificationSettingsContent(
+                    notificationAccessGranted, onEnableNotificationAccess,
+                    notificationPermissionGranted(), onRequestNotificationPermission,
+                    gossipStatus.paused, { mandoControl.resume() },
+                    { open(SettingsPage.NOTIFICATION_APPS) }, onSendTestNotification
+                )
             }
 
             SettingsPage.NOTIFICATION_APPS -> SettingsPageScaffold("Forwarded apps", onBack = ::back, scroll = false) {
@@ -557,27 +561,18 @@ fun ConnectHomeScreen(
             }
 
             SettingsPage.HOTSPOT -> SettingsPageScaffold("Instant Hotspot", onBack = ::back) {
-                var provideHotspotEnabled by remember { mutableStateOf(provideHotspotEnabledProvider()) }
-                androidx.compose.foundation.layout.Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("Provide Instant Hotspot", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Let nearby trusted devices with no internet request a hotspot from " +
-                                "this phone. Off by default — uses cellular data and battery.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    androidx.compose.material3.Switch(
-                        checked = provideHotspotEnabled,
-                        onCheckedChange = {
-                            provideHotspotEnabled = it
-                            onSetProvideHotspotEnabled(it)
-                        }
-                    )
+                var provide by remember { mutableStateOf(provideHotspotEnabledProvider()) }
+                val features = FeatureSettings.getInstance(context)
+                val disabled by features.disabled.collectAsState()
+                SettingsGroup {
+                    SettingSwitch("Instant Hotspot", "Request or share a connection with paired devices.",
+                        Feature.HOTSPOT !in disabled, { features.setEnabled(Feature.HOTSPOT, it) })
+                    SettingSwitch("Share this phone’s hotspot",
+                        "Nearby paired devices without internet can request a hotspot. Uses mobile data and battery.",
+                        provide, { provide = it; onSetProvideHotspotEnabled(it) })
+                }
+                if (provide && Feature.HOTSPOT in disabled) {
+                    Text("Turn on Instant Hotspot to allow requests.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
@@ -595,7 +590,6 @@ fun ConnectHomeScreen(
         val nearbyDeviceIds = nearbyDeviceIdsProvider().collectWhileBound().orEmpty()
         val hotspotStates = hotspotStatesProvider().collectWhileBound().orEmpty()
         val bleHotspotOnStates = bleHotspotOnStatesProvider().collectWhileBound().orEmpty()
-        val gossipStatus by mandoControl.status.collectAsState()
         val missing = permissionItems.count { !it.granted && it.onEnable != null }
         val permissionHint = when (shizuku) {
             ShizukuManager.State.NOT_RUNNING -> "Shizuku is off"
@@ -634,18 +628,26 @@ fun ConnectHomeScreen(
             onMirror = { id, name -> io.github.josuegalre.mando.features.screenmirror.ScreenViewerActivity.start(context, id, name) },
             onRequestHotspot = onRequestHotspot,
             onOpen = ::open,
-            onPairNewDevice = onPairNewDevice,
-            onForget = { deviceId ->
+            onDeviceSettings = { settingsForId = it }
+        )
+    }
+    devices.firstOrNull { it.deviceId == settingsForId }?.let { device ->
+        DeviceSettingsSheet(
+            device = device,
+            showLockOnLeaveToggle = isPhone && device.deviceType == DeviceType.MAC,
+            onForget = {
                 // Revoke across the mesh when bound; otherwise drop local trust immediately.
                 val roster = rosterGossipManagerProvider()
-                if (roster != null) roster.revoke(deviceId) else trustedDevicesStore.revoke(deviceId)
+                if (roster != null) roster.revoke(device.deviceId) else trustedDevicesStore.revoke(device.deviceId)
+                settingsForId = null
             },
             onSetFallbackHost = { deviceId, fallbackHost ->
                 if (!trustedDevicesStore.setFallbackHost(deviceId, fallbackHost)) {
                     android.widget.Toast.makeText(context, "That isn't a valid IP address or hostname", android.widget.Toast.LENGTH_SHORT).show()
                 }
             },
-            onSetLockOnLeave = trustedDevicesStore::setLockOnLeaveEnabled
+            onSetLockOnLeave = trustedDevicesStore::setLockOnLeaveEnabled,
+            onDismiss = { settingsForId = null }
         )
     }
 }

@@ -6,10 +6,14 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.net.Uri
 import android.os.Bundle
 import android.os.IBinder
+import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.camera.core.CameraSelector
@@ -19,17 +23,18 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.NoPhotography
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,10 +43,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -57,6 +61,8 @@ import com.google.zxing.qrcode.QRCodeReader
 import io.github.josuegalre.mando.crypto.IdentityKeyStore
 import io.github.josuegalre.mando.crypto.TrustedDevicesStore
 import io.github.josuegalre.mando.service.SyncForegroundService
+import io.github.josuegalre.mando.ui.SettingsPageScaffold
+import io.github.josuegalre.mando.ui.theme.ConnectTheme
 import io.github.josuegalre.mando.util.Log
 import kotlinx.coroutines.launch
 import java.util.concurrent.ExecutorService
@@ -85,6 +91,8 @@ class QRScanActivity : ComponentActivity() {
 
     private var uiState by mutableStateOf<PairingUiState>(PairingUiState.Idle)
     private var cameraGranted by mutableStateOf(false)
+    private var canRequestCamera by mutableStateOf(false)
+    private var cameraFailed by mutableStateOf(false)
     private var viewModelReady by mutableStateOf(false)
 
     private val viewModel: PairingViewModel by viewModels {
@@ -98,89 +106,91 @@ class QRScanActivity : ComponentActivity() {
 
     private val requestCameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         cameraGranted = granted
+        canRequestCamera = shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         IdentityKeyStore.ensureInitialized(applicationContext)
         cameraExecutor = Executors.newSingleThreadExecutor()
 
         setContent {
-            io.github.josuegalre.mando.ui.theme.ConnectTheme {
-                Surface(modifier = Modifier.fillMaxSize()) { Content() }
-            }
+            ConnectTheme { Content() }
         }
 
         bindTransportService()
 
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            cameraGranted = true
-        } else {
+        if (savedInstanceState == null && !hasCameraPermission()) {
             requestCameraPermission.launch(Manifest.permission.CAMERA)
         }
+    }
+
+    private fun hasCameraPermission() =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    override fun onResume() {
+        super.onResume()
+        cameraGranted = hasCameraPermission()
+        canRequestCamera = shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
     }
 
     @Composable
     private fun Content() {
         val state = uiState
-        when {
-            !viewModelReady -> Centered { CircularProgressIndicator() }
-            state is PairingUiState.Idle -> ScanScreen()
-            state is PairingUiState.Discovering -> Centered {
-                CircularProgressIndicator(modifier = Modifier.size(48.dp))
-                Text("Looking for the other device…", style = MaterialTheme.typography.titleMedium)
-                OutlinedButton(onClick = ::cancelAndClose) { Text("Cancel") }
-            }
-            state is PairingUiState.Handshaking -> Centered {
-                Text("Enter this code on the other device", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                Text(state.code, fontSize = 48.sp, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center)
-                CircularProgressIndicator(modifier = Modifier.size(32.dp))
-                OutlinedButton(onClick = ::cancelAndClose) { Text("Cancel") }
-            }
-            state is PairingUiState.Success -> Centered {
-                Text("Paired with ${state.deviceName}", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-            }
-            state is PairingUiState.Failed -> Centered {
-                Text("Pairing didn't work", style = MaterialTheme.typography.titleMedium)
-                Text(state.reason, textAlign = TextAlign.Center)
-                Button(onClick = { viewModel.cancel() }) { Text("Try again") }
-                OutlinedButton(onClick = ::cancelAndClose) { Text("Cancel") }
+        BackHandler(onBack = ::cancelAndClose)
+        SettingsPageScaffold(if (state is PairingUiState.Idle) "Scan a QR code" else "Pair device", ::cancelAndClose) {
+            when {
+                !viewModelReady -> PairingProgress("Starting sync…")
+                state is PairingUiState.Idle -> {
+                    if (cameraGranted && !cameraFailed) {
+                        Text("Keep both devices on the same network. Center the other device’s QR code in the frame.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        AndroidView(
+                            modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 360.dp)
+                                .fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(28.dp)).background(Color.Black),
+                            factory = { ctx ->
+                                PreviewView(ctx).also {
+                                    it.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                                    startCamera(it)
+                                }
+                            }
+                        )
+                        DisposableEffect(Unit) { onDispose { cameraProvider?.unbindAll() } }
+                    } else {
+                        Icon(Icons.Default.NoPhotography, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
+                        val retry = canRequestCamera
+                        Text(when {
+                            cameraFailed -> "Camera unavailable. Try again or pair without a camera."
+                            retry -> "Allow camera access to scan the code on your other device."
+                            else -> "In Android settings, choose Permissions → Camera to allow scanning."
+                        })
+                        Button(onClick = {
+                            when {
+                                cameraFailed -> cameraFailed = false
+                                retry -> requestCameraPermission.launch(Manifest.permission.CAMERA)
+                                else -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            Text(when {
+                                cameraFailed -> "Retry camera"
+                                retry -> "Allow camera"
+                                else -> "Open app settings"
+                            })
+                        }
+                    }
+                    OutlinedButton(onClick = { switchToCodePairing() }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Pair with a code instead")
+                    }
+                }
+                state is PairingUiState.Discovering -> PairingProgress("Looking for the other device…")
+                state is PairingUiState.Handshaking -> {
+                    PairingCodeDisplay(state.code, "Enter these 6 digits on the device you just scanned.")
+                    OutlinedButton(onClick = ::cancelAndClose) { Text("Cancel") }
+                }
+                state is PairingUiState.Failed -> PairingFailure(state.reason, viewModel::cancel)
             }
         }
-    }
-
-    @Composable
-    private fun ScanScreen() {
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (cameraGranted) {
-                AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx -> PreviewView(ctx).also { startCamera(it) } })
-                DisposableEffect(Unit) { onDispose { cameraProvider?.unbindAll() } }
-            }
-            Column(
-                modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    if (cameraGranted) "Point the camera at the other device's QR code" else "Camera permission is required to scan a QR code.",
-                    style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center
-                )
-                androidx.compose.material3.TextButton(onClick = {
-                    startActivity(Intent(this@QRScanActivity, CodePairActivity::class.java))
-                    cancelAndClose()
-                }) { Text("Can't scan? Pair with a code") }
-                OutlinedButton(onClick = ::cancelAndClose) { Text("Cancel") }
-            }
-        }
-    }
-
-    @Composable
-    private fun Centered(body: @Composable () -> Unit) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(32.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) { body() }
     }
 
     private fun cancelAndClose() {
@@ -223,7 +233,12 @@ class QRScanActivity : ComponentActivity() {
     private fun startCamera(previewView: PreviewView) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
         cameraProviderFuture.addListener({
-            val provider = cameraProviderFuture.get()
+            if (isFinishing || isDestroyed || uiState != PairingUiState.Idle) return@addListener
+            val provider = runCatching { cameraProviderFuture.get() }.getOrElse {
+                Log.e(TAG, "CameraX initialization failed", it)
+                cameraFailed = true
+                return@addListener
+            }
             cameraProvider = provider
             val preview = androidx.camera.core.Preview.Builder().build().also {
                 it.setSurfaceProvider(previewView.surfaceProvider)
@@ -252,6 +267,7 @@ class QRScanActivity : ComponentActivity() {
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
             } catch (e: Exception) {
                 Log.e(TAG, "CameraX bind failed", e)
+                cameraFailed = true
             }
         }, ContextCompat.getMainExecutor(this))
     }
@@ -274,7 +290,7 @@ class QRScanActivity : ComponentActivity() {
                 reader.decode(BinaryBitmap(GlobalHistogramBinarizer(source)), decodeHints)
             }
             if (handledScan.compareAndSet(false, true)) {
-                runOnUiThread { viewModel.onQrScanned(result.text) }
+                runOnUiThread { if (!isFinishing && !isDestroyed) viewModel.onQrScanned(result.text) }
             }
         } catch (e: ReaderException) {
             // No readable QR code in this frame (not found, or found but too blurry to decode) — expected while the

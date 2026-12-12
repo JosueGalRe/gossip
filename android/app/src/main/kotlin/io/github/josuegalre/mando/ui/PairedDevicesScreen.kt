@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Computer
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.filled.Laptop
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.TabletMac
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -31,6 +33,7 @@ import io.github.josuegalre.mando.features.settings.Feature
 import io.github.josuegalre.mando.features.settings.FeatureSettings
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,6 +44,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import io.github.josuegalre.mando.crypto.HostValidator
 import io.github.josuegalre.mando.crypto.TrustedDevice
 import io.github.josuegalre.mando.features.battery.BatteryState
 import io.github.josuegalre.mando.features.battery.BatterySyncManager
@@ -116,7 +120,7 @@ internal fun DeviceSettingsSheet(
 ) {
     var showForgetConfirmation by remember { mutableStateOf(false) }
     // Hoisted so dismissing the sheet also saves it, not just the keyboard's Done key.
-    var fallbackText by remember(device.deviceId) { mutableStateOf(device.fallbackHost.orEmpty()) }
+    var fallbackText by rememberSaveable(device.deviceId) { mutableStateOf(device.fallbackHost.orEmpty()) }
     fun saveFallback() {
         if (fallbackText.trim() != device.fallbackHost.orEmpty()) onSetFallbackHost(device.deviceId, fallbackText)
     }
@@ -126,11 +130,15 @@ internal fun DeviceSettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(start = 24.dp, end = 24.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(device.deviceName, style = MaterialTheme.typography.titleLarge)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(device.deviceType.icon, null, tint = MaterialTheme.colorScheme.primary)
+                Text(device.deviceName, style = MaterialTheme.typography.titleLarge)
+            }
 
             FallbackHostField(text = fallbackText, onTextChange = { fallbackText = it }, onCommit = ::saveFallback)
 
@@ -140,25 +148,19 @@ internal fun DeviceSettingsSheet(
             // phones are BLE-detectable — see BLEProximityMonitor's role split) and the
             // target isn't a phone (nothing locks a phone this way).
             if (showLockOnLeaveToggle) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Lock this Mac when I leave", Modifier.weight(1f).padding(end = 16.dp))
-                    Switch(
-                        checked = device.lockOnLeaveEnabled,
-                        onCheckedChange = { onSetLockOnLeave(device.deviceId, it) }
-                    )
+                SettingsGroup {
+                    SettingSwitch("Lock when I leave", "Lock this Mac when the phone leaves Bluetooth range.",
+                        device.lockOnLeaveEnabled, { onSetLockOnLeave(device.deviceId, it) })
+                    LocationSharing(device)
                 }
-                LocationSharing(device)
             }
 
             OutlinedButton(
                 onClick = { showForgetConfirmation = true },
+                modifier = Modifier.fillMaxWidth(),
                 colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
             ) {
-                Text("Forget This Device…")
+                Text("Forget device")
             }
         }
     }
@@ -188,9 +190,9 @@ private fun LocationSharing(device: TrustedDevice) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && !control.isPaused && Feature.FIND_DEVICE !in disabled) control.locationMac.compareAndSet(null, device.deviceId)
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
-            Text("Share last location")
+            Text("Share last location", style = MaterialTheme.typography.titleMedium)
             Text(
                 when {
                     status.paused -> "Resume sync to share your location."
@@ -221,21 +223,27 @@ private fun LocationSharing(device: TrustedDevice) {
 private fun FallbackHostField(
     text: String,
     onTextChange: (String) -> Unit,
-    onCommit: () -> Unit,
-    modifier: Modifier = Modifier.fillMaxWidth()
+    onCommit: () -> Unit
 ) {
+    val invalid = text.isNotBlank() && !HostValidator.isValid(text)
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     androidx.compose.runtime.LaunchedEffect(text) {
         kotlinx.coroutines.delay(800)
-        onCommit()
+        if (!invalid) onCommit()
     }
     OutlinedTextField(
         value = text,
         onValueChange = onTextChange,
-        label = { Text("Fallback IP (e.g. Tailscale)") },
+        label = { Text("Fallback address") },
         placeholder = { Text("100.x.x.x") },
+        isError = invalid,
+        supportingText = {
+            Text(if (invalid) "Use an IP or hostname without a port or path."
+                else "Optional IP or hostname, such as a Tailscale address. Saves automatically.")
+        },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onCommit() }),
-        modifier = modifier
+        keyboardActions = KeyboardActions(onDone = { if (!invalid) { onCommit(); focus.clearFocus() } }),
+        modifier = Modifier.fillMaxWidth()
     )
 }

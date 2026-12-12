@@ -64,10 +64,7 @@ fun GossipHome(
     onMirror: (deviceId: String, deviceName: String) -> Unit,
     onRequestHotspot: (deviceId: String, enable: Boolean) -> Unit,
     onOpen: (SettingsPage) -> Unit,
-    onPairNewDevice: () -> Unit,
-    onForget: (deviceId: String) -> Unit,
-    onSetFallbackHost: (deviceId: String, fallbackHost: String?) -> Unit,
-    onSetLockOnLeave: (deviceId: String, enabled: Boolean) -> Unit
+    onDeviceSettings: (String) -> Unit
 ) {
     fun reach(id: String) = DeviceConnectivity.classify(id, directDeviceIds, meshDeviceIds, relayedDeviceIds)
     val target = devices.firstOrNull { it.deviceId == selectedId }
@@ -75,7 +72,6 @@ fun GossipHome(
         ?: devices.firstOrNull { reach(it.deviceId) != Connectivity.NONE }
         ?: devices.firstOrNull { it.deviceType == DeviceType.MAC }
         ?: devices.firstOrNull()
-    var settingsForId by remember { mutableStateOf<String?>(null) }
     val colors = MaterialTheme.colorScheme
     val disabled by FeatureSettings.getInstance(LocalContext.current).disabled.collectAsState()
     val height = (LocalConfiguration.current.screenHeightDp * 0.30f).dp.coerceIn(192.dp, 300.dp)
@@ -121,10 +117,10 @@ fun GossipHome(
                                 )
                             }
                             DropdownMenuItem(text = { Text("Pair a device") }, leadingIcon = { Icon(Icons.Default.Add, null) },
-                                onClick = { choosing = false; onPairNewDevice() })
+                                onClick = { choosing = false; onOpen(SettingsPage.DEVICES) })
                         }
                     }
-                    IconButton(onClick = { settingsForId = id }) { Icon(Icons.Default.MoreVert, "Device settings") }
+                    IconButton(onClick = { onDeviceSettings(id) }) { Icon(Icons.Default.MoreVert, "Device settings") }
                 }
                 ConnectionLine(route, connectionState, paused, id in nearbyDeviceIds, batteryStates[id])
                 Spacer(Modifier.height(20.dp))
@@ -165,7 +161,7 @@ fun GossipHome(
             } else if (paused) {
                 HomePrompt("Sync paused", "Resume sync", height, onTogglePause)
             } else {
-                HomePrompt("Connect your first device", "Pair a device", height, onPairNewDevice)
+                HomePrompt("Connect your first device", "Pair a device", height) { onOpen(SettingsPage.DEVICES) }
             }
             val localName = when {
                 Build.MODEL.startsWith("Pixel") -> "This Pixel"
@@ -183,22 +179,10 @@ fun GossipHome(
             }
         }
     }
-    devices.firstOrNull { it.deviceId == settingsForId }?.let { device ->
-        DeviceSettingsSheet(
-            device = device,
-            onSetFallbackHost = onSetFallbackHost,
-            showLockOnLeaveToggle = myDeviceType == DeviceType.ANDROID_PHONE && device.deviceType == DeviceType.MAC,
-            onSetLockOnLeave = onSetLockOnLeave,
-            onForget = { onForget(device.deviceId); settingsForId = null },
-            onDismiss = { settingsForId = null }
-        )
-    }
 }
 
-@Composable
-private fun ConnectionLine(route: Connectivity, state: ConnectionState, paused: Boolean, nearby: Boolean, battery: BatteryState?) {
-    val colors = MaterialTheme.colorScheme
-    val label = when {
+internal fun connectionLabel(route: Connectivity, paused: Boolean, state: ConnectionState = ConnectionState.DISCONNECTED) =
+    when {
         paused -> "Sync paused"
         route == Connectivity.DIRECT -> "Connected · Local network"
         route == Connectivity.RELAYED -> "Connected · Relay"
@@ -207,6 +191,11 @@ private fun ConnectionLine(route: Connectivity, state: ConnectionState, paused: 
         state == ConnectionState.DISCOVERING -> "Searching…"
         else -> "Offline"
     }
+
+@Composable
+private fun ConnectionLine(route: Connectivity, state: ConnectionState, paused: Boolean, nearby: Boolean, battery: BatteryState?) {
+    val colors = MaterialTheme.colorScheme
+    val label = connectionLabel(route, paused, state)
     val dot = when {
         paused -> warningInk
         route == Connectivity.NONE -> colors.outline

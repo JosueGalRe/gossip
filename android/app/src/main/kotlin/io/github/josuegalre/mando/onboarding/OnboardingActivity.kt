@@ -32,7 +32,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,6 +53,8 @@ import io.github.josuegalre.mando.features.hotspot.HotspotToggleMechanism
 import io.github.josuegalre.mando.features.hotspot.ShizukuManager
 import io.github.josuegalre.mando.features.hotspot.TetherHelper
 import io.github.josuegalre.mando.features.proximity.LockOnLeaveManager
+import io.github.josuegalre.mando.pairing.CodePairActivity
+import io.github.josuegalre.mando.pairing.PairingMethods
 import io.github.josuegalre.mando.pairing.QRScanActivity
 import io.github.josuegalre.mando.pairing.ShowQrActivity
 import io.github.josuegalre.mando.protocol.DeviceType
@@ -142,6 +143,7 @@ class OnboardingActivity : ComponentActivity() {
                         onScanQr = { pairingLauncher.launch(Intent(this, QRScanActivity::class.java)) },
                         pairedTick = pairedTick,
                         onShowQr = { pairingLauncher.launch(Intent(this, ShowQrActivity::class.java)) },
+                        onCode = { pairingLauncher.launch(Intent(this, CodePairActivity::class.java)) },
                         notificationAccessGranted = { notificationAccessGranted },
                         onEnableNotificationAccess = {
                             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -221,6 +223,7 @@ private fun OnboardingFlow(
     pairedTick: Int,
     onScanQr: () -> Unit,
     onShowQr: () -> Unit,
+    onCode: () -> Unit,
     notificationAccessGranted: () -> Boolean,
     onEnableNotificationAccess: () -> Unit,
     notificationPermissionGranted: () -> Boolean,
@@ -268,6 +271,7 @@ private fun OnboardingFlow(
                         OnboardingStep.OTHER_DEVICE -> OtherDeviceStep(
                             onScanQr = onScanQr,
                             onShowQr = onShowQr,
+                            onCode = onCode,
                             onContinue = { step = OnboardingStep.PERMISSIONS }
                         )
                         OnboardingStep.PERMISSIONS -> PermissionsStep(
@@ -312,14 +316,13 @@ private fun OnboardingFlow(
 }
 
 @Composable
-private fun OtherDeviceStep(onScanQr: () -> Unit, onShowQr: () -> Unit, onContinue: () -> Unit) {
+private fun OtherDeviceStep(onScanQr: () -> Unit, onShowQr: () -> Unit, onCode: () -> Unit, onContinue: () -> Unit) {
     Text("Connect your Mac", style = MaterialTheme.typography.headlineLarge)
     Text(
-        "Open Mando on your Mac and choose Pair New Device. Scan the code here, then confirm on both screens.",
+        "On the same network, open Mando on your Mac and choose Pair New Device.",
         style = MaterialTheme.typography.bodyLarge
     )
-    Button(onClick = onScanQr, modifier = Modifier.fillMaxWidth()) { Text("Scan a QR code") }
-    OutlinedButton(onClick = onShowQr, modifier = Modifier.fillMaxWidth()) { Text("Show my QR code") }
+    PairingMethods(onScanQr, onShowQr, onCode)
     TextButton(onClick = onContinue) { Text("Skip for now") }
 }
 

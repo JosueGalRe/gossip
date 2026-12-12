@@ -22,6 +22,7 @@ sealed class ShowQrUiState {
     data object Idle : ShowQrUiState()
     data class ShowingQr(val payload: PairingQrPayload) : ShowQrUiState()
     data class ConfirmingTrust(val deviceName: String, val code: String) : ShowQrUiState()
+    data object Connecting : ShowQrUiState()
     data class Success(val deviceName: String) : ShowQrUiState()
     data class Failed(val reason: String) : ShowQrUiState()
 }
@@ -72,6 +73,7 @@ class ShowQrViewModel(
 
     /** User tapped "Confirm" in response to [ShowQrUiState.ConfirmingTrust]. */
     fun confirmTrust() {
+        _uiState.value = ShowQrUiState.Connecting
         pendingConfirmation?.complete(true)
         pendingConfirmation = null
     }

@@ -42,7 +42,7 @@ Find your symptom, try the fixes in order. If nothing helps, see [Getting logs](
 
 - **Phone notifications don't show on the Mac**
   - Android: open **Permissions** in Mando and grant **Notification access** and **Show notifications**
-  - check the app you expect is in the forwarded list (**Settings → Notifications → Forwarded apps**)
+  - check the app you expect is allowed under **Sync settings → Notifications → Forwarded apps**
   - Mac: click **Open Notification Settings…** in Mando and allow notifications for Mando
   - enable **Notifications** in **Sync settings** on Android and **Settings → Features** on the Mac
 - **Replies don't send**

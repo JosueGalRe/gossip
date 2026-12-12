@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -33,11 +34,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,6 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -126,9 +131,12 @@ internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-fun SettingsMenuRow(title: String, subtitle: String, onClick: () -> Unit) {
+fun SettingsMenuRow(title: String, subtitle: String, icon: ImageVector? = null, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) {
+            Icon(icon, null, Modifier.padding(end = 16.dp), tint = MaterialTheme.colorScheme.primary)
+        }
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -138,21 +146,22 @@ fun SettingsMenuRow(title: String, subtitle: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SettingSwitch(
+internal fun SettingSwitch(
     title: String, detail: String, checked: Boolean, onChecked: (Boolean) -> Unit, onConfigure: (() -> Unit)? = null
 ) {
-    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+    val action = if (onConfigure == null) Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChecked)
+        else Modifier.clickable(onClick = onConfigure)
+    Row(Modifier.fillMaxWidth().then(action).padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (onConfigure != null) {
-            IconButton(onClick = onConfigure) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "$title settings")
-            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.padding(end = 12.dp))
         }
-        Switch(checked, onChecked, modifier = Modifier.semantics { contentDescription = title })
+        Switch(checked, if (onConfigure != null) onChecked else null,
+            modifier = if (onConfigure != null) Modifier.semantics { contentDescription = title } else Modifier)
     }
 }
 
@@ -182,7 +191,7 @@ internal fun AppSettings(control: MandoControl, onOpen: (SettingsPage) -> Unit) 
         }
     }
     SettingsGroup {
-        SettingsMenuRow("Devices & pairing", "Scan or show a QR code, run setup again") { onOpen(SettingsPage.DEVICES) }
+        SettingsMenuRow("Devices & pairing", "Manage devices or pair with a QR or short code") { onOpen(SettingsPage.DEVICES) }
         SettingsMenuRow("Sync settings", "Choose what this device shares") { onOpen(SettingsPage.FEATURES) }
         SettingsMenuRow("Permissions", "Review access and background activity") { onOpen(SettingsPage.PERMISSIONS) }
         SettingsMenuRow("Relay", "Connect across different networks") { onOpen(SettingsPage.RELAY) }
@@ -316,6 +325,50 @@ fun ColumnScope.FeatureTogglesContent(
     }
 }
 
+@Composable
+internal fun NotificationSettingsContent(
+    hasAccess: Boolean, requestAccess: () -> Unit,
+    canPost: Boolean, requestPost: () -> Unit,
+    paused: Boolean, resume: () -> Unit,
+    openApps: () -> Unit, sendTest: () -> Unit
+) {
+    val context = LocalContext.current
+    val features = FeatureSettings.getInstance(context)
+    val disabled by features.disabled.collectAsState()
+    val enabled = Feature.NOTIFICATIONS !in disabled
+    val blocked by NotificationForwardSettings.getInstance(context).blocked.collectAsState()
+    if (!hasAccess) {
+        SettingsGroup {
+            SettingsMenuRow("Allow notification access", "Let Mando read alerts from the apps you choose", onClick = requestAccess)
+        }
+    }
+    SettingsGroup {
+        SettingSwitch("Sync notifications", when {
+            enabled && !hasAccess -> "Access required to forward alerts."
+            enabled && paused -> "Sync is paused."
+            else -> "Share alerts and replies with paired devices."
+        }, enabled,
+            { features.setEnabled(Feature.NOTIFICATIONS, it) })
+        SettingsMenuRow("Forwarded apps", when (blocked.size) {
+            0 -> "All apps allowed"
+            1 -> "1 app blocked"
+            else -> "${blocked.size} apps blocked"
+        }, Icons.Default.Notifications, openApps)
+    }
+    when {
+        !enabled -> Text("Turn on sync notifications to test forwarding.")
+        paused -> SettingsGroup { SettingsMenuRow("Resume sync", "Notification forwarding is paused", onClick = resume) }
+        !hasAccess -> Unit
+        !canPost -> SettingsGroup {
+            SettingsMenuRow("Allow notifications", "Mando needs permission to post a test alert", onClick = requestPost)
+        }
+        else -> {
+            Text("Send a test alert, then check your connected devices.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FilledTonalButton(onClick = sendTest, modifier = Modifier.fillMaxWidth()) { Text("Send test notification") }
+        }
+    }
+}
+
 private data class AppEntry(val packageName: String, val label: String)
 
 private fun loadLaunchableApps(context: android.content.Context): List<AppEntry> {
@@ -336,7 +389,7 @@ fun ColumnScope.NotificationAppsContent() {
     val settings = remember { NotificationForwardSettings.getInstance(context) }
     val blocked by settings.blocked.collectAsState()
     val apps by produceState<List<AppEntry>?>(null) { value = withContext(Dispatchers.IO) { loadLaunchableApps(context) } }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
 
     val all = apps
     if (all == null) {
@@ -348,7 +401,12 @@ fun ColumnScope.NotificationAppsContent() {
     OutlinedTextField(
         value = query,
         onValueChange = { query = it },
-        label = { Text("Search apps") },
+        placeholder = { Text("Search apps") },
+        leadingIcon = { Icon(Icons.Default.Search, null) },
+        trailingIcon = if (query.isEmpty()) null else {
+            { IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Clear search") } }
+        },
+        shape = RoundedCornerShape(20.dp),
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
     )
@@ -358,28 +416,34 @@ fun ColumnScope.NotificationAppsContent() {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            "${all.count { it.packageName !in blocked }} of ${all.size} apps forwarded",
-            style = MaterialTheme.typography.bodySmall
+            "${all.count { it.packageName !in blocked }} of ${all.size} apps allowed",
+            modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         TextButton(onClick = { settings.setAllAllowed() }, enabled = blocked.isNotEmpty()) { Text("Allow all") }
     }
-    LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
+    if (shown.isEmpty()) {
+        Text(if (all.isEmpty()) "No apps available." else "No matching apps.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    LazyColumn(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(24.dp))
+        .background(MaterialTheme.colorScheme.surfaceContainer)) {
         items(shown, key = { it.packageName }) { app ->
+            val allowed = app.packageName !in blocked
             Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().toggleable(allowed, role = Role.Switch) {
+                    settings.setAllowed(app.packageName, it)
+                }.padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AppIcon(app.packageName)
                 Text(
                     app.label,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
                 )
-                Switch(
-                    checked = app.packageName !in blocked,
-                    onCheckedChange = { settings.setAllowed(app.packageName, it) }
-                )
+                Switch(checked = allowed, onCheckedChange = null)
             }
         }
     }
@@ -492,35 +556,49 @@ fun ColumnScope.ClipboardHistoryContent(onCopy: (io.github.josuegalre.mando.feat
     }
 }
 
-/** Messages permissions and status. The switch lives in Sync settings. */
+/** Messages permissions and status. Contacts are optional; SMS access is required. */
 @Composable
 fun ColumnScope.MessagesSettingsContent() {
     val context = LocalContext.current
     val settings = remember { io.github.josuegalre.mando.features.messages.MessagesSettings.getInstance(context) }
     val enabled by settings.enabled.collectAsState()
-    val permissions = arrayOf(
-        android.Manifest.permission.READ_SMS, android.Manifest.permission.SEND_SMS, android.Manifest.permission.READ_CONTACTS
-    )
-    fun smsGranted() = context.checkSelfPermission(android.Manifest.permission.READ_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED &&
-        context.checkSelfPermission(android.Manifest.permission.SEND_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED
-    var granted by remember { mutableStateOf(smsGranted()) }
+    val sms = arrayOf(android.Manifest.permission.READ_SMS, android.Manifest.permission.SEND_SMS)
+    val contacts = android.Manifest.permission.READ_CONTACTS
+    fun allowed(permission: String) = context.checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    var granted by remember { mutableStateOf(sms.all(::allowed)) }
+    var names by remember { mutableStateOf(allowed(contacts)) }
+    fun refresh() {
+        granted = sms.all(::allowed)
+        names = allowed(contacts)
+    }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) refresh()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    var denied by rememberSaveable { mutableStateOf(false) }
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
-    ) { granted = smsGranted() }
+    ) { result -> refresh(); denied = result.values.any { !it } }
 
-    Text(
-        "Your paired Mac can list conversations, read them and send texts through this phone. SMS only (no MMS or RCS). " +
-            "Message text travels only over your encrypted Gossip connection.",
-        style = MaterialTheme.typography.bodySmall
-    )
-    if (!enabled) {
-        Text("Messages is off in Sync settings.", style = MaterialTheme.typography.bodyMedium)
-    } else if (!granted) {
-        Text("Allow Mando to read and send SMS and show contact names.", style = MaterialTheme.typography.bodyMedium)
-        androidx.compose.material3.Button(onClick = { launcher.launch(permissions) }) { Text("Grant permissions") }
-    } else {
-        Text("Ready. Open Messages from the Mando menu on your Mac.", style = MaterialTheme.typography.bodyMedium)
+    SettingsGroup {
+        if (!granted || (enabled && !names)) {
+            SettingsMenuRow(if (!granted) "Allow SMS access" else "Show contact names",
+                if (!granted) "Let Mando read and send texts on this phone" else "Optional · Show names instead of phone numbers") {
+                if (denied) {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}")))
+                } else launcher.launch(if (granted) arrayOf(contacts) else sms)
+            }
+        }
+        SettingSwitch("Messages on Mac", if (enabled && !granted) "Waiting for SMS access."
+            else "Let your paired Mac read conversations and send SMS through this phone.", enabled, settings::setEnabled)
     }
+    if (enabled && granted) Text("Open Messages from the Mando menu on your Mac.", style = MaterialTheme.typography.titleMedium)
+    Text("Messages are encrypted between your devices. MMS and RCS aren’t supported.",
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** One thing Gossip needs from Android: what it is for, and whether it's allowed or the way to allow it. */

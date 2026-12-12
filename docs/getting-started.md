@@ -51,21 +51,24 @@ For **Mando**, [build this fork](../README.md#getting-the-fork) on both platform
 
 ## 3. Pair your devices
 
+Connect both devices to the same network. On Android, all three pairing methods are available during setup, under **Pair a device** on the home screen, and in **Settings → Devices & pairing**.
+
 - **Mac ↔ Android**
   - on the Mac: click the menu bar icon → **Settings → Pair New Device…** or open `mando://pair` to show a QR code
-  - on Android: tap **Pair a device** (or **Scan a QR code** during setup) and scan it
-  - confirm on both screens
+  - on Android: tap **Scan a QR code** and scan the Mac's screen
+  - enter the 6 digits shown on Android into the Mac and confirm
 - **Android ↔ Android**
-  - on one device: tap **Show QR to Pair** (during setup: **Show My QR Code**)
-  - on the other: scan it with **Pair New Device**
+  - on one device: tap **Show my QR code**
+  - on the other: choose **Scan a QR code** and scan it
+  - type the 6 digits from the scanner into the first device and tap **Trust and pair**
 - **Can't scan a QR code?** (no camera, or no camera permission) pair with a code instead
-  - on the new device: choose **Pair with a code** (Android: **No camera? Pair with a code**, then **This device is new: show a code**; Mac: **This Mac is new: show a code**) and it shows an 8-character code
-  - on a device that is already paired: choose **Add a new device: type its code** and type it (case and the dash don't matter)
+  - on the new device: choose **Pair with a code** → **Show a code** (Mac: **This Mac is new: show a code**)
+  - on a device that is already paired: choose **Enter a code** (Mac: **Add a new device: type its code here**) and type the 8 characters (case and the dash don't matter)
   - you always type the code into the device that is already paired; both devices must be on the same network
   - the code works for 5 minutes and stops after 5 wrong tries; only use it for a device you own
 - pairing is encrypted and happens once per pair
 - devices you already trust share their lists, so after you pair a third device with one of them, the others learn about it automatically
-- remove a device any time with **Forget This Device…** in its menu
+- on Android, tap the device in **Settings → Devices & pairing** to edit its settings or **Forget device**
 
 You can reopen setup later: on Android under **Settings → Devices & pairing**, on the Mac under **Settings… → Devices & setup → Run Setup Again…**.
 

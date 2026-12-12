@@ -1,0 +1,11 @@
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetTop="6dp" android:insetBottom="6dp">
+    <ripple android:color="?android:attr/colorControlHighlight">
+        <item>
+            <shape>
+                <solid android:color="@color/notification_pause" />
+                <corners android:radius="24dp" />
+            </shape>
+        </item>
+    </ripple>
+</inset>

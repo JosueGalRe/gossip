@@ -30,12 +30,21 @@
 
     <Button
         android:id="@+id/pause_sync"
-        style="@style/TextAppearance.Compat.Notification.Title"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:background="?android:attr/selectableItemBackground"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/notification_pause_background"
+        android:drawableStart="@drawable/ic_pause_sync"
+        android:drawablePadding="4dp"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center"
+        android:maxLines="1"
         android:minHeight="48dp"
-        android:paddingHorizontal="12dp"
+        android:paddingStart="10dp"
+        android:paddingEnd="14dp"
+        android:stateListAnimator="@null"
         android:text="@string/pause_sync"
-        android:textAllCaps="false" />
+        android:textAllCaps="false"
+        android:textColor="@color/on_notification_pause"
+        android:textSize="14sp" />
 </LinearLayout>

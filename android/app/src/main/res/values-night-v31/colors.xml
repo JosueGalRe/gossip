@@ -1,0 +1,4 @@
+<resources>
+    <color name="notification_pause">@android:color/system_accent2_700</color>
+    <color name="on_notification_pause">@android:color/system_accent2_100</color>
+</resources>

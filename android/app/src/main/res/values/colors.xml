@@ -2,4 +2,6 @@
 <resources>
     <color name="ic_launcher_background">#101918</color>
     <color name="mando_mint">#91E8C5</color>
+    <color name="notification_pause">@color/mando_mint</color>
+    <color name="on_notification_pause">@color/ic_launcher_background</color>
 </resources>

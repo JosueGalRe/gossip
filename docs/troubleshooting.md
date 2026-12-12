@@ -43,8 +43,8 @@ Find your symptom, try the fixes in order. If nothing helps, see [Getting logs](
 - **Phone notifications don't show on the Mac**
   - Android: open **Permissions** in Mando and grant **Notification access** and **Show notifications**
   - check the app you expect is allowed under **Sync settings → Notifications → Forwarded apps**
-  - Mac: click **Open Notification Settings…** in Mando and allow notifications for Mando
-  - enable **Notifications** in **Sync settings** on Android and **Settings → Features** on the Mac
+  - Mac: check **Permissions → Notifications** in Mando. If Droppy is connected, it handles the banners.
+  - enable **Notifications** in **Sync settings** on Android and **Sync** on the Mac
 - **Replies don't send**
   - the original app has to be able to reply from a notification; if its notification has no reply field on the phone, Mando cannot add one
 - **Notifications are dropped silently**
@@ -55,7 +55,7 @@ Find your symptom, try the fixes in order. If nothing helps, see [Getting logs](
 - **Text syncs but not while Mando is in the background (Android)**
   - Android only lets the foreground app read the clipboard; the optional background reader needs [Shizuku](setup-shizuku.md) (text only)
 - **Nothing syncs**
-  - enable **Clipboard** in **Sync settings** on Android and **Settings → Features** on the Mac
+  - enable **Clipboard** in **Sync settings** on Android and **Sync** on the Mac
   - text and images (as PNG) sync
 
 ## Do Not Disturb sync
@@ -129,7 +129,7 @@ tccutil reset ListenEvent io.github.josuegalre.mando
 ## Mac app issues
 
 - **No icon in the menu bar**
-  - Mando lives in the menu bar; a crowded menu bar can hide it (check the notch area or a menu-bar manager)
+  - open Mando from Spotlight or Applications. A crowded menu bar can hide the quick menu (check the notch area or a menu-bar manager)
   - make sure it is running: `pgrep -x Mando`. If Gossip is already running, quit it before launching Mando. Both share the Mac's data and only one can run at a time.
   - if Mando asks for Keychain access, allow it to read the existing items. Denying access stops startup to protect your pairings.
 - **Gatekeeper blocks the app**

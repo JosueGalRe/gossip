@@ -18,7 +18,11 @@ For **Mando**, [build this fork](../README.md#getting-the-fork) on both platform
 - Quit Gossip before installing. Move `Mando.app` to `/Applications` and open it there to register it for login.
 - **Upgrading from the previous Mac app:** keep the same signing team. Mando reuses `~/Library/Application Support/Gossip`, the login Keychain items and the Droppy socket. It imports your settings once. Allow Keychain access if prompted and grant macOS permissions to **Mando**.
 - Remove the previous `Gossip.app`, `Gossip Mirroring.app` and `Gossip Messages.app` from Applications and check **System Settings → General → Login Items** for an old Gossip entry. Don't run both Mac apps against the same data.
-- Open **Screen Mirroring** and **Messages** from the menu bar. Each has its own window. Shortcuts can also open `mando://mirror`, `mando://messages` or `mando://pair`. Existing `connect://` links still work.
+- Open **Mando** from Applications, Spotlight or the menu bar. Closing the window leaves sync running. Choose **Quit Mando** in the menu bar to stop it.
+- Select a device in the sidebar to mirror it, open an Android app or browse its files in Finder (read-only). Drop files on a directly connected device to send them. **Files & Transfers** shows progress and recent transfers.
+- **Messages** opens alongside the sidebar. Choose **Open in New Window** beside the conversation search field to keep a chat visible while using another tool. Mirrored screens and Android apps always have their own windows.
+- **⌘0** brings the workspace forward, **⌥⌘1** through **⌥⌘7** open the tools in sidebar order, and **⌘,** opens General.
+- Shortcuts can open `mando://mirror`, `mando://messages` or `mando://pair`. Existing `connect://` links still work.
 
 ### Mac permissions
 
@@ -54,7 +58,7 @@ For **Mando**, [build this fork](../README.md#getting-the-fork) on both platform
 Connect both devices to the same network. On Android, all three pairing methods are available during setup, under **Pair a device** on the home screen, and in **Settings → Devices & pairing**.
 
 - **Mac ↔ Android**
-  - on the Mac: click the menu bar icon → **Settings → Pair New Device…** or open `mando://pair` to show a QR code
+  - on the Mac: choose **Pair Device…** in the sidebar or open `mando://pair` to show a QR code
   - on Android: tap **Scan a QR code** and scan the Mac's screen
   - enter the 6 digits shown on Android into the Mac and confirm
 - **Android ↔ Android**
@@ -62,15 +66,15 @@ Connect both devices to the same network. On Android, all three pairing methods 
   - on the other: choose **Scan a QR code** and scan it
   - type the 6 digits from the scanner into the first device and tap **Trust and pair**
 - **Can't scan a QR code?** (no camera, or no camera permission) pair with a code instead
-  - on the new device: choose **Pair with a code** → **Show a code** (Mac: **This Mac is new: show a code**)
-  - on a device that is already paired: choose **Enter a code** (Mac: **Add a new device: type its code here**) and type the 8 characters (case and the dash don't matter)
+  - on the new device: choose **Pair with a code** → **Show a code** (Mac: **Show a Code**)
+  - on a device that is already paired: choose **Enter a code** (Mac: **Enter a Code…**) and type the 8 characters (case and the dash don't matter)
   - you always type the code into the device that is already paired; both devices must be on the same network
   - the code works for 5 minutes and stops after 5 wrong tries; only use it for a device you own
 - pairing is encrypted and happens once per pair
 - devices you already trust share their lists, so after you pair a third device with one of them, the others learn about it automatically
 - on Android, tap the device in **Settings → Devices & pairing** to edit its settings or **Forget device**
 
-You can reopen setup later: on Android under **Settings → Devices & pairing**, on the Mac under **Settings… → Devices & setup → Run Setup Again…**.
+You can reopen setup later: on Android under **Settings → Devices & pairing**, on the Mac under **General → Run Setup Again…**.
 
 ### Control your Mac from Mando
 
@@ -82,18 +86,19 @@ Turn on **Settings → Mac controls** on Android to add previous, play/pause and
 
 ## 4. Check the connection
 
-- the device list shows how each device is reachable
+- select a device on the Mac to see how it is reachable
   - **green** — a live direct connection
+  - **teal** — connected via relay (including read-only browsing in Finder)
   - **blue** — reachable only through another device (messages still arrive, but features that need a direct link, like Universal Control, do not work)
   - **grey** — not reachable
-- **Settings → Features** (on either platform) turns individual features on or off; a feature that is off stops sending and receiving entirely on that device
+- On the Mac, use **General**, **Sync** and **Security & Privacy** to turn features on or off. On Android, use **Sync settings**. A feature that is off stops sending and receiving on that device.
 
 ## 5. Optional setup
 
 ### Mac Do Not Disturb sync
 
 - macOS does not let apps read or change Focus directly, so Mando uses the Shortcuts app
-- open Mando's **Settings… → Devices & setup → Do Not Disturb Sync Setup…** and follow it once
+- open **Sync → Set Up Do Not Disturb Sync…** in Mando and follow it once
   - **Reporting** (tell your phone when the Mac's Focus changes): two Shortcuts *automations* — "When Focus is turned on" and "When Focus is turned off" — each with an **Open URL** action: `mando://dnd?state=on` and `mando://dnd?state=off`; turn off **Ask Before Running** for both
   - **Control** (let your phone change the Mac's Focus): two Shortcuts named exactly `Connect Turn On DND` and `Connect Turn Off DND`, each with a **Set Focus** action (On / Off)
 

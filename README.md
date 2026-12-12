@@ -28,10 +28,10 @@ Direct on your local network, optionally relayed (end-to-end encrypted) when you
 
 - **Your phone in the notch.** A local bridge feeds the [Mando droplet](https://github.com/JosueGalRe/mando-droplet) for [Droppy](https://getdroppy.app): the phone's notifications (reply, dismiss, or use the app's own buttons), battery, media, SMS, clipboard arrivals, its apps as Mac windows, its Do Not Disturb and hotspot, and Ring. The bridge is a Unix socket that only accepts processes signed by Droppy's team. While Droppy is connected, the Mac doesn't show the same notification twice.
 - **Richer notifications.** Sender photos, pictures, the app's own action buttons, suggested replies and live ongoing notifications such as progress, timers and calls, plus the phone's volume from the Mac.
-- **Chat notifications.** The droplet can show recent messages included by Android and open a Slack, Discord or Telegram chat when a supported destination is available. Replies check that the phone still has the same notification.
-- **Last location.** On Android, choose a paired Mac and turn on **⋮ → Share last location**. Grant approximate location and keep sync running. Only that Mac gets the latest fix. Pause or restart ends sharing. The droplet’s battery menu opens Maps or forgets the saved fix.
+- **Chat notifications.** Mando’s Notifications inbox and the droplet show recent messages included by Android and can open a Slack, Discord or Telegram chat when a supported destination is available. Replies check that the phone still has the same notification.
+- **Last location.** On Android, choose a paired Mac and turn on **⋮ → Share last location**. Grant approximate location and keep sync running. Only that Mac gets the latest fix. Pause or restart ends sharing. Open Maps or clear the saved location from the device in Mando or the droplet’s battery menu.
 - **Tailscale, set up by itself.** Each device publishes its tailnet address, and when no fallback address was typed in, Mando dials a paired device's. Only Tailscale's range (`100.64.0.0/10`) is used, so a peer can't point the Mac's dials anywhere else.
-- **One Mac app.** Open Screen Mirroring and Messages in separate windows from the menu bar, or use `mando://mirror`, `mando://messages` and `mando://pair`. Existing `connect://` links and Focus automations still work.
+- **One Mac workspace.** Open Mando from Spotlight or the menu bar. Choose a device, browse tools and change settings in one window. Mirrored screens and Android apps open separately; Messages can pop out too. `mando://mirror`, `mando://messages`, `mando://pair`, existing `connect://` links and Focus automations still work.
 - **Mando for Android.** Tap the trackpad to control your Mac or the keyboard to type immediately. Send files and Ring target the selected device. Clipboard history, Permissions and Sync settings belong to the phone. The theme follows Material You by default; choose Mint or another accent in Settings.
 - **File transfers on Android.** Offer files to a directly connected device from Mando or the Android share sheet. Accept or decline incoming files from the notification. Accepted files land in Downloads.
 - **Pause and resume on Android** from the app, the status notification, a Quick Settings tile or a home screen widget. The status notification says what Mando is doing and has a quiet mode. Android group summary notifications aren't mirrored.
@@ -84,18 +84,12 @@ is not a refusal; check the phone before resending.
 | 📤 | **File transfer** | Send files up to 2 GiB between your devices (drag onto a device, or the share sheet on Android). The receiver accepts first, and a dropped connection resumes where it stopped. |
 | 📍 | **Find my device** | Make a paired device ring at full volume. |
 | 🔋 | **Battery sync** | See every device's battery, with low-battery alerts. |
-| 💬 | **Messages** | A native Mac app for your phone's SMS conversations, with contact names, replies and a cache so it opens instantly. SMS only for now. |
+| 💬 | **Messages** | Read and reply to SMS in the workspace or a separate window, with contact names and cached conversations. |
 | 🪟 | **Android apps as Mac windows** | Open a phone app as its own Mac window on a virtual display, so the phone's screen stays free. *Needs Shizuku.* |
 | ⌨️ | **Phone as trackpad and keyboard** | Use the phone as a trackpad and keyboard for the Mac. |
 | 🕘 | **Clipboard history** | Searchable, pinnable history of what you copied, kept on each device only. |
 | 🔁 | **Android to Android mirroring** | Mirror and control a phone or tablet from another Android device. |
 | 🛡️ | **Multi-device trust** | Pair two devices once and every device they already trust learns about the new one. |
-
-<p align="center">
-<img src="site/img/mac-menu.png" width="330" alt="The Gossip menu bar dropdown">
-<img src="site/img/mac-pairing.png" width="200" alt="Pair New Device on the Mac (QR code blurred)">
-<img src="site/img/mac-settings-features.png" width="230" alt="Mac Settings with per-feature switches">
-</p>
 
 <p align="center">
 <img src="site/img/pairing-android.png" width="190" alt="Pairing with a QR code">
@@ -130,7 +124,7 @@ Install `Mando.apk` or `Mando-debug.apk` from your build. Allow "install unknown
 
 **3. Pair**
 
-Mac menu bar → **Settings → Pair New Device…** shows a QR code. In Mando on Android, choose **Scan a QR code** during setup or in **Settings → Devices & pairing**. Enter the six digits from Android on your Mac to confirm.
+In Mando on the Mac, choose **Pair Device…** in the sidebar to show a QR code. In Mando on Android, choose **Scan a QR code** during setup or in **Settings → Devices & pairing**. Enter the six digits from Android on your Mac to confirm.
 
 No camera? Use **Pair with a code** and type the 8-character code.
 

@@ -8,16 +8,16 @@ Use your Mac's mouse and keyboard on a paired Android phone or tablet. Push the 
 - **Android device:** [Shizuku running](setup-shizuku.md) and Mando allowed in it
 - **Connection:** the device must be **directly** connected to the Mac on the same network
   - a device shown with a **blue** icon (reachable only through another device) cannot be controlled
-- **Switch:** Universal Control must be on in **Settings → Features** on the device, and in the Mac's **Settings…** (the Features list and the Universal Control section)
+- **Switch:** Universal Control must be on in the device's sync settings and under **General → Keyboard & mouse** on the Mac.
   - a device with it off refuses sessions and shows an error on the Mac
 
 ## Set it up
 
 - grant the two Mac permissions
   - in **System Settings → Privacy & Security**, allow Mando under **Device Control and Data Access** ([the name varies by macOS version](getting-started.md#mac-permissions)) and **Input Monitoring**
-  - Mando's Settings pane has buttons that open both
+  - Mando's **Permissions** pane has buttons that open both
   - if the permission is missing, **Arrange Devices…** shows a banner saying input capture is not running
-- on the Mac open **Settings… → Universal Control → Arrange Devices…**
+- on the Mac select **Universal Control** in the sidebar
   - paired Android devices start on a **shelf** along the bottom
   - drag a device next to an edge of your Mac's screen; it snaps to the edge
   - drop a device near an edge and it attaches (it does not need to be exact)
@@ -30,7 +30,7 @@ Use your Mac's mouse and keyboard on a paired Android phone or tablet. Push the 
 
 - **Mouse and trackpad:** move, click, right-click, scroll
 - **Keyboard:** typing, shortcuts and non-ASCII text all work
-  - **Settings… → Universal Control** chooses what ⌘ becomes on the device: **Control** (so ⌘C copies) or the **Meta/Windows key**
+  - **General → Universal Control** chooses what ⌘ becomes on the device: **Control** (so ⌘C copies) or the **Meta/Windows key**
   - it also chooses how typing is sent: **Characters** (best for non-US layouts) or **Key codes**
 - **Navigation shortcuts** (while the pointer is on the device)
   - ⌘1 — Home

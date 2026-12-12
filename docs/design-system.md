@@ -2,7 +2,7 @@
 
 The Mac and Android apps are **Mando** (`io.github.josuegalre.mando`). The protocol is Gossip.
 Android has its own trust store, settings and notification channels. macOS reuses the previous Mac identity
-and opens Screen Mirroring and Messages as separate windows in one menu-bar app.
+and brings devices, tools and settings into [one native workspace](../mac/DESIGN.md).
 
 ## Android: Mando
 
@@ -55,8 +55,7 @@ per-`Spacer` padding; SwiftUI screens should use `VStack(spacing:)`/`.padding()`
 
 ## Motion
 
-Minimal and functional, not decorative — this app's UI is mostly a menu-bar dropdown and a couple
-of settings screens, not a place that benefits from flourish:
+Minimal and functional, not decorative:
 
 - **State transitions that change meaning** (e.g. the multi-step onboarding flow advancing, a
   permission's granted/not-granted row appearing or disappearing) should use a short, simple

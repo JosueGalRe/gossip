@@ -22,7 +22,7 @@
 
 - **Where does my data go?**
   - devices talk directly to each other over your local network; there is no cloud service
-  - away from home, the optional relay (off by default, Settings → Relay) carries your devices' traffic end to end encrypted: it can see network addresses, timing and volume but cannot read or change anything (see the [relay threat model](relay-threat-model.md))
+  - away from home, the optional relay (off by default, **Connectivity** on the Mac) carries your devices' traffic end to end encrypted: it can see network addresses, timing and volume but cannot read or change anything (see the [relay threat model](relay-threat-model.md))
   - nothing is sent to the project's authors
 - **Is the connection encrypted?**
   - yes: devices authenticate and encrypt every session with the Noise `IK` handshake (see [architecture](architecture.md))
@@ -64,7 +64,7 @@
 - **Which features need which permissions?**
   - see [Getting started](getting-started.md); every permission is optional and unlocks one feature
 - **Can I turn a feature off?**
-  - yes; **Settings → Features** on each device
+  - yes; **General**, **Sync** and **Security & Privacy** on the Mac, **Sync settings** on Android
   - a feature that is off stops sending and receiving entirely on that device, and the other devices keep their own settings
 - **Why does Do Not Disturb sync need setup on the Mac?**
   - macOS does not let apps read or change Focus directly, so Mando uses the Shortcuts app (see [Getting started](getting-started.md#mac-do-not-disturb-sync))

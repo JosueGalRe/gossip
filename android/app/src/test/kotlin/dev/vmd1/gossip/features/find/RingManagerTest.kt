@@ -70,6 +70,18 @@ class RingManagerTest {
     }
 
     @Test
+    fun `the clock only runs while a ring or a peer entry can time out`() = runTest {
+        val router = MessageRouter(); var reads = 0
+        val m = RingManager(router, FakeRinger(), this, now = { reads++; 1_000_000L }, tickMs = 1_000); m.start()
+        testScheduler.advanceTimeBy(10_000); assertEquals(0, reads)              // idle: no ticks
+        router.dispatch(env("start", "a")); val afterStart = reads
+        testScheduler.advanceTimeBy(3_500); assertEquals(afterStart + 3, reads)  // ringing: one tick a second
+        m.stopRinging(); val afterStop = reads
+        testScheduler.advanceTimeBy(10_000); assertEquals(afterStop, reads)
+        m.shutdown()
+    }
+
+    @Test
     fun `malformed or disabled-feature messages do nothing`() = runTest {
         val ringer = FakeRinger()
         val router = MessageRouter(isMessageAllowed = { false })

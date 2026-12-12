@@ -37,7 +37,7 @@ interface Ringer {
  * [ringingPeers]; a peer's entry also expires after 35 s as the self-healing backstop if a `ring_state` report is ever lost.
  *
  * All of that decision logic is the core's `Ring` (`desktop/core/src/features/ring.rs`), shared with every platform; this class
- * plays the alarm and drives the core's clock once a second.
+ * plays the alarm and drives the core's clock once a second while a ring or a peer's entry can still time out.
  */
 class RingManager(
     private val messageRouter: MessageRouter,
@@ -66,24 +66,25 @@ class RingManager(
     @Volatile var isRinging = false
         private set
 
+    private var started = false
+
     fun start() {
         messageRouter.register(MessageType.DEVICE_RING, handler)
         messageRouter.register(MessageType.DEVICE_RING_STATE, stateHandler)
-        tickJob?.cancel()
-        tickJob = scope.launch { while (isActive) { delay(tickMs); tick() } }
+        synchronized(this) { started = true }
     }
 
     fun shutdown() {
         messageRouter.unregister(handler); messageRouter.unregister(stateHandler)
-        tickJob?.cancel(); tickJob = null
-        stopRinging()
+        synchronized(this) { started = false }
+        stopRinging() // its carryOut cancels the clock
     }
 
     /** Silences the ring (also wired to the notification's Stop action). No-op when not ringing. */
     @Synchronized
     fun stopRinging() = carryOut(logic.stopRinging())
 
-    /** Auto-stop and peer-entry expiry; driven once a second (and directly by tests). */
+    /** Auto-stop and peer-entry expiry; driven once a second while either is pending (and directly by tests). */
     @Synchronized
     fun tick() = carryOut(logic.tick(now()))
 
@@ -104,6 +105,13 @@ class RingManager(
         isRinging = logic.isRinging()
         val peers = logic.ringingPeers().toSet()
         if (peers != _ringingPeers.value) _ringingPeers.value = peers
+        // The core's clock only matters while something can time out (the auto-stop, a peer's expiry); idle, tick() is a
+        // no-op, so it doesn't run then (a once-a-second FFI round-trip kept the app busy in the background).
+        if (!started || (!isRinging && peers.isEmpty())) {
+            tickJob?.cancel(); tickJob = null
+        } else if (tickJob == null) {
+            tickJob = scope.launch { while (isActive) { delay(tickMs); tick() } }
+        }
     }
 
     private fun Outgoing.toEnvelope() = Envelope(

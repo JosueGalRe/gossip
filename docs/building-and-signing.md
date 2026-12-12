@@ -12,7 +12,7 @@ How to build, test and sign Mando, and how releases are made.
   - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
 - **Android app**
   - JDK 17
-  - the Android SDK (the project compiles against API 36) and an NDK (r26 or newer; `sdkmanager "ndk;27.3.13750724"`)
+  - the Android SDK (API 37.0 for the app, API 36 for the system stubs) and an NDK (r26 or newer; `sdkmanager "ndk;27.3.13750724"`)
   - Rust Android targets and cargo-ndk: `rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android` and `cargo install cargo-ndk`
 - **Optional:** `adb` (Android SDK Platform Tools) for installing builds and running the device end-to-end tests
 
@@ -39,7 +39,7 @@ cd android
 ```
 
   - Both variants use `io.github.josuegalre.mando` as the application ID and namespace. Launch with `adb shell am start -n io.github.josuegalre.mando/.ui.MainActivity`.
-  - Gradle builds the protocol engine itself (`desktop/scripts/build-android.sh`, all four ABIs) the first time and skips it while `desktop/target/android` exists; `-PrebuildCore` forces a rebuild
+  - Gradle builds the protocol engine (`desktop/scripts/build-android.sh`, all four ABIs) on the first build and when `desktop/scripts/uniffi-android.toml` is newer than the generated Kotlin bindings. Use `-PrebuildCore` after changing the Rust core.
   - for quick local builds set `GOSSIP_CORE_ABIS=arm64-v8a` to build just the ABI your device needs
 
 ## Test

@@ -1,10 +1,8 @@
 // Modified for Mando from vmd1/gossip.
-import com.android.build.gradle.api.ApkVariantOutput
 import java.util.Properties
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
     id("dev.rikka.tools.refine")
@@ -45,7 +43,11 @@ val buildGossipCore by tasks.registering(Exec::class) {
     workingDir = gossipDesktopDir
     environment("PATH", rustPath)
     commandLine("sh", "scripts/build-android.sh")
-    onlyIf { project.hasProperty("rebuildCore") || !File(gossipCoreOutput, "kotlin").isDirectory }
+    onlyIf {
+        project.hasProperty("rebuildCore") ||
+            File(gossipDesktopDir, "scripts/uniffi-android.toml").lastModified() >
+            File(gossipCoreOutput, "kotlin/uniffi/gossip_ffi/gossip_ffi.kt").lastModified()
+    }
 }
 
 // ---- scrcpy server (Apache 2.0, github.com/Genymobile/scrcpy) ---------------------------------------------------
@@ -71,11 +73,7 @@ val buildGossipCoreHost by tasks.registering(Exec::class) {
 
 android {
     namespace = "io.github.josuegalre.mando"
-    // 36 (Android 16), not 34: needed at compile time only, for `@RefineAs(TetheringManager
-    // .class)` in the vendored features/hotspot stub — that class isn't in the public SDK
-    // jar until API 36. minSdk/targetSdk are unchanged; this doesn't affect runtime
-    // behavior on older devices, only what's resolvable while compiling.
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "io.github.josuegalre.mando"
@@ -119,10 +117,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     buildFeatures {
         compose = true
         buildConfig = true // BuildConfig.DEBUG gates the diagnostic logging (util/Log.kt)
@@ -133,7 +127,7 @@ android {
             // The Rust protocol engine (desktop/core): libgossip_ffi.so per ABI and its generated Kotlin bindings, produced
             // by desktop/scripts/build-android.sh (see the buildGossipCore task below).
             jniLibs.srcDir(File(gossipCoreOutput, "jniLibs"))
-            java.srcDir(File(gossipCoreOutput, "kotlin"))
+            kotlin.srcDir(File(gossipCoreOutput, "kotlin"))
             // The scrcpy server jar, built from source by the buildScrcpyServer task below.
             assets.srcDir(gossipScrcpyServerDir)
         }
@@ -156,9 +150,9 @@ android {
     }
 }
 
-android.applicationVariants.all {
-    val apkName = if (name == "release") "Mando.apk" else "Mando-$name.apk"
-    outputs.withType<ApkVariantOutput>().all { outputFileName = apkName }
+androidComponents.onVariants { variant ->
+    val apkName = if (variant.name == "release") "Mando.apk" else "Mando-${variant.name}.apk"
+    variant.outputs.forEach { it.outputFileName.set(apkName) }
 }
 
 // Rebuilds bcprov-jdk18on with its signature metadata stripped (same class bytes) — see
@@ -184,10 +178,11 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 
     // Compose
-    implementation(platform("androidx.compose:compose-bom:2024.10.00"))
+    // Compose UI 1.12 targets SDK 37.0; 1.13 requires 37.1.
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.9.2")
     debugImplementation("androidx.compose.ui:ui-tooling")

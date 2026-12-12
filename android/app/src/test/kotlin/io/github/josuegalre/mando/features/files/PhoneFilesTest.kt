@@ -35,7 +35,7 @@ class PhoneFilesTest {
         bridge.handle(Envelope(type = type, senderId = "mac", recipientId = "phone", payload = buildJsonObject {
             put("requestId", "r1"); put("path", path); offset?.let { put("offset", it); put("length", 100) }
         }))
-        sent.removeLast()
+        sent.removeAt(sent.lastIndex)
     }
 
     @Test fun pathsStayInsideTheRoot() {

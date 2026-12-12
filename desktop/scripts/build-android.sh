@@ -52,7 +52,8 @@ cargo ndk --platform 29 $flags -o "$out/jniLibs" build -p gossip-ffi --release
 
 # The bindings are the same for every ABI; read the metadata from the first one built.
 cargo run -q -p gossip-ffi --bin uniffi-bindgen -- generate \
-  --library "target/$first_target/release/libgossip_ffi.so" --language kotlin --no-format --out-dir "$out/kotlin"
+  --library "target/$first_target/release/libgossip_ffi.so" --language kotlin --config scripts/uniffi-android.toml \
+  --no-format --out-dir "$out/kotlin"
 
 echo "built $here/$out"
 find "$out" -type f | sort

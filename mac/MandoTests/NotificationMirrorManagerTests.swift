@@ -56,6 +56,17 @@ final class NotificationMirrorManagerTests: XCTestCase {
         XCTAssertNil(try url("other", "+15555550123"))
     }
 
+    func testPrecisePermissionCanRefineTheSameFixUnlessCleared() {
+        let coarse = LastPhoneLocation(latitudeE6: 0, longitudeE6: 0, accuracy: 2000, timestamp: 800_000)
+        let precise = LastPhoneLocation(latitudeE6: 1000, longitudeE6: 2000, accuracy: 31, timestamp: coarse.timestamp)
+        var saved = SavedPhoneLocation(coarse)
+        XCTAssertTrue(precise.canReplace(saved))
+        XCTAssertFalse(coarse.canReplace(SavedPhoneLocation(precise)))
+        XCTAssertFalse(coarse.canReplace(saved))
+        saved.fix = nil
+        XCTAssertFalse(precise.canReplace(saved))
+    }
+
     func testLastFixCannotBeRolledBackOrPoisoned() {
         let now = Date(timeIntervalSince1970: 1000)
         let fix = LastPhoneLocation(latitudeE6: 0, longitudeE6: 0, accuracy: 500, timestamp: 800_000)

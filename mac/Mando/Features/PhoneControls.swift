@@ -9,9 +9,13 @@ struct LastPhoneLocation: Codable {
     let timestamp: Int64
 
     func canReplace(_ previous: SavedPhoneLocation?, now: Date = Date()) -> Bool {
-        (-90_000_000...90_000_000).contains(latitudeE6) && (-180_000_000...180_000_000).contains(longitudeE6)
-            && (1...100_000).contains(accuracy) && timestamp > (previous?.timestamp ?? 0)
-            && Double(timestamp) <= (now.timeIntervalSince1970 + 60) * 1000
+        guard (-90_000_000...90_000_000).contains(latitudeE6), (-180_000_000...180_000_000).contains(longitudeE6),
+              (1...100_000).contains(accuracy), timestamp > 0,
+              Double(timestamp) <= (now.timeIntervalSince1970 + 60) * 1000 else { return false }
+        guard let previous else { return true }
+        // Android can return the same fix with finer coordinates after a permission upgrade.
+        if timestamp == previous.timestamp, let fix = previous.fix { return accuracy < fix.accuracy }
+        return timestamp > previous.timestamp
     }
 }
 

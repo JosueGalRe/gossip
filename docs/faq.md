@@ -1,3 +1,4 @@
+<!-- Modified for Mando from vmd1/gossip. -->
 # FAQ
 
 ## The basics
@@ -22,7 +23,7 @@
 
 - **Where does my data go?**
   - devices talk directly to each other over your local network; there is no cloud service
-  - away from home, the optional relay (off by default, **Connectivity** on the Mac) carries your devices' traffic end to end encrypted: it can see network addresses, timing and volume but cannot read or change anything (see the [relay threat model](relay-threat-model.md))
+  - an optional [self-hosted relay](../relay/README.md) sees network addresses, timing and volume, but the content is end-to-end encrypted (see the [relay threat model](relay-threat-model.md))
   - nothing is sent to the project's authors
 - **Is the connection encrypted?**
   - yes: devices authenticate and encrypt every session with the Noise `IK` handshake (see [architecture](architecture.md))
@@ -74,8 +75,9 @@
 - **Can I control my Mac from my phone's keyboard and mouse?**
   - no; Universal Control goes Mac → Android only
 - **Does it work outside my home network?**
-  - not directly: devices must be on the same network (or reachable through each other)
-  - for devices on another network, a **Fallback IP** (for example a Tailscale address) can be set per device in the Mac's device menu; a general off-network mode is on the [roadmap](../ROADMAP.md)
+  - yes. Connect both devices to Tailscale while they're still connected in Mando so they can exchange addresses. For another VPN, open the paired device's **Advanced → Fallback address** and enter an IP or hostname. Leave it blank for automatic Tailscale connections.
+  - without a direct route, you can use your own relay. Save its `wss://` address under **Connectivity** on Mac or **Settings → Relay** on Android and turn it on. This choice syncs to paired devices. Clearing the address turns the relay off.
+  - upgrading from 2.6? Mando keeps custom servers. If you used the old default, the relay stays off until you configure your own server.
 
 ## Everyday use
 

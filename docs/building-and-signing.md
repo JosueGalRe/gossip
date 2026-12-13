@@ -142,51 +142,27 @@ soak, reconnect without a prompt, and revocation. It never touches a real phone 
 
 ## Relay (Mac)
 
-The Mac app can reach paired devices that are not on the same network through the relay (`relay/`,
-[plan](plans/relay.md)). It is off by default; **Settings… → Relay** has:
+Mando uses direct connections by default. For a [self-hosted relay](../relay/README.md), open **Connectivity**,
+save the server's `wss://host[:port]` address and turn on **Use self-hosted relay**. Release builds require
+`wss://` without credentials, query or fragment. Debug builds also accept `ws://` on loopback.
+The address and switch sync across paired devices. Clearing the address disables the relay.
+Neither client contacts a directory, uses a cached answer or supplies a default server.
 
-- the toggle "Relay (connect when not on the same network)"
-- an optional custom relay address (`wss://host`, validated: `wss://` only, no credentials, path or query; Return commits it)
-- the relay server in use and where it came from (`custom`, `directory`, `cached (offline)` or `default`) and when the directory was last checked
-- a status line from the engine (`Off`, `Connecting…`, `Connected to the relay`, ...)
-- a note that the relay sees metadata (addresses, timing, volume), never content (everything is end-to-end encrypted)
-
-The built-in default is `RelayEndpointPolicy.defaultOrigin`, `wss://gossip.vmd1.dev`. The relay actually used is the
-custom address if set, else the `relayServer` named by the relay directory, else that default. The directory is an HTTPS
-JSON endpoint whose URL is one constant, `RelayEndpointPolicy.directoryEndpoint`
-(`mac/Mando/Transport/RelayEndpointPolicy.swift`), currently `https://api.vmd1.dev/v1/config/gossip`:
-**set it to the real URL before release**; while it is the placeholder the app does not poll and just uses the default.
-`RelayDirectoryService` polls only while the relay is on (on launch, every 6 h, with backoff on failure and once more when
-the relay socket cannot connect), parses the answer in the Rust core (any `wss://`/`ws://` host it names is used) and
-keeps the last good raw answer in `~/Library/Application Support/Connect/relay-directory.json`, which it keeps using when
-the directory is unreachable. Release builds only connect with `wss://`, to whichever host the user or the directory names;
-Debug builds also allow `ws://` to `localhost`/`127.0.0.1`. The topic secret is stored in a private file
-(`secrets/relay-topic.secret`; a throwaway file under XCTest). A device reached only through the relay shows in
-teal in the menu bar and refuses screen mirroring and Universal Control ("needs the same network").
-
-`mac/scripts/e2e-relay.sh` starts the local relay (`POW_BITS=8`, a free port) and a tiny local relay directory (an HTTP server
-serving `{"relayServer": "ws://127.0.0.1:<port>"}`, accepted only in Debug builds), and runs `RelayE2ETests`: two in-process
-Mac `TransportManager`s with the LAN off learn the relay from that directory and exchange a 1 MiB message and a 2 MiB raw frame through it and toggle the relay
-off and on. The Mac-to-Android relay test is `mac/scripts/e2e-relay-emulator.sh` (see "Relay (Android)").
+`mac/scripts/e2e-relay.sh` starts a local relay (`POW_BITS=8`, a free port) and runs `RelayE2ETests`.
+Two in-process Mac `TransportManager`s with LAN disabled use this explicit address, exchange a 1 MiB message
+and a 2 MiB raw frame, then turn the relay off and on. The Mac-to-Android test is `mac/scripts/e2e-relay-emulator.sh`.
 
 ## Relay (Android)
 
-The Android app reaches paired devices that are not on the same network through the same relay. It is off by default;
-**Settings → Relay** has the toggle "Use relay", an optional custom address (same
-validation as on the Mac; the keyboard's Done key or "Save address" commits it), the relay server in use with its source
-(`custom`, `directory`, `cached (offline)`, `default`) and the directory's last check, a status line and the privacy note.
-As on the Mac, the default is `wss://gossip.vmd1.dev` and the relay directory URL is one constant,
-`RelayEndpointPolicy.DIRECTORY_ENDPOINT` in `android/.../transport/RelayEndpointPolicy.kt`, currently
-`https://api.vmd1.dev/v1/config/gossip`. `RelayDirectoryService` (OkHttp) has no timer of its own: the transport's once-a-second engine loop inside the
-foreground service asks it whether a poll is due, so polling never wakes the device. The last good answer is kept in
-`filesDir/relay-directory.json`.
+**Settings → Relay** controls the same server and switch. Use the keyboard's Done key or **Save address** to
+commit the address. The switch is unavailable until a valid address is saved.
 
 - `transport/RelayConnection.kt` is the OkHttp WebSocket adapter (30 s ping interval, no redirects, one writer thread so
   bytes leave in the order the engine produced them). OkHttp refuses a single outgoing message above 16 MiB; the relay's
   largest frame is 16 MiB plus a 16 byte header, so an exactly-maximal frame resets the relay link (it reconnects) rather
   than being sent. Real traffic is far below that (raw frames are capped at a few MiB by the features).
-- `transport/RelayEndpointPolicy.kt`: release builds only open `wss://`, to whichever host the user or the directory
-  names. Debug builds also allow `ws://` to `localhost`, `127.0.0.1` and `10.0.2.2` (the emulator's host), which needs the
+- `transport/RelayEndpointPolicy.kt`: release builds only open `wss://` to the configured server.
+  Debug builds also allow `ws://` to `localhost`, `127.0.0.1` and `10.0.2.2` (the emulator's host), which needs the
   debug-only network security config in `app/src/debug/res/xml/network_security_config.xml`; the release variant keeps the
   platform default of no cleartext at all, and `RelayConnection` also drops cleartext from its connection specs there.
 - The mesh topic (secret and epoch) is stored in an `EncryptedSharedPreferences` file (`connect_relay_topic`, Android

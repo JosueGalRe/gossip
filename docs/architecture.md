@@ -1,3 +1,4 @@
+<!-- Modified for Mando from vmd1/gossip. -->
 # Architecture
 
 Gossip is a pair of native applications that let a MacBook and an Android device share state and hand off activity between them, mirroring the feature set of Apple Continuity / Microsoft Phone Link.
@@ -13,7 +14,7 @@ The two apps share no code or compiler — they are kept in sync purely through 
 
 - **Discovery**: mDNS/Bonjour service advertisement and browsing on the local network. Each device advertises itself with its stable device UUID and basic metadata so the peer can find it without manual IP entry.
 - **Connection**: a direct TCP socket between the two devices once discovered, framed per `docs/wire-protocol.md`.
-- **Relay fallback**: for devices that are not on the same network, the Rust core can join a topic on a public topic-hub relay (`relay/`, WebSocket) and run the same per-pair Noise sessions over it. LAN stays preferred, and `screen.*`/`control.*` never use the relay. The relay is an untrusted router; the topic secret travels in the `mesh.topic` message. See `docs/wire-protocol.md` ("Relay transport"), `docs/plans/relay.md` and `docs/relay-threat-model.md`. Implemented in `desktop/core`, exposed over the UniFFI bindings and enabled in the Mac and Android shells (WebSocket glue, Settings). The relay address comes from the user's custom URL, else a polled relay directory (`relayServer`, constrained to `vmd1.dev`, last good answer cached on disk), else the built-in default.
+- **Relay fallback**: the Rust core can join a topic on a self-hosted WebSocket relay (`relay/`) and run the same per-pair Noise sessions over it. Direct links take priority, and `screen.*`/`control.*` never use the relay. The relay is an untrusted router; the topic secret travels in `mesh.topic`. Mando requires an explicit server in `relay.config`. Neither client consults a directory or its old cache. See [Relay transport](wire-protocol.md) and the [threat model](relay-threat-model.md).
 
 ## Encrypted sessions
 

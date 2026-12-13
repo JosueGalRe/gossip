@@ -1,4 +1,7 @@
+<!-- Modified for Mando from vmd1/gossip. -->
 # Plan: public relay (off-LAN connectivity)
+
+> Historical upstream design. Mando uses [self-hosted relays](../../relay/README.md) only. The hosted service and directory below do not apply to the current Mac and Android clients.
 
 Status: relay server and core client implemented (2026-10-09); Mac shell adapter done (`URLSessionWebSocketTask`, Settings toggle, `mac/scripts/e2e-relay.sh`); Android shell adapter done (OkHttp, Settings toggle, idle parking, `mac/scripts/e2e-relay-emulator.sh` cross-device test); hosted relay at `gossip.vmd1.dev` with a relay directory (2026-10-09); staging and rollout pending. Originally a proposal. Implements the roadmap's "Off-LAN connectivity" item. Sequenced after the Rust core has been adopted on Mac and Android (see [`desktop-clients.md`](desktop-clients.md), Phases 1 and 2). Replaces the earlier idea of a pairwise byte-bridging relay and the tailcat signaling mailbox as the first off-LAN transport.
 

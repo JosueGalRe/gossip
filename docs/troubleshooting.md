@@ -1,3 +1,4 @@
+<!-- Modified for Mando from vmd1/gossip. -->
 # Troubleshooting
 
 Find your symptom, try the fixes in order. If nothing helps, see [Getting logs](#getting-logs) and open an issue.
@@ -17,7 +18,8 @@ Find your symptom, try the fixes in order. If nothing helps, see [Getting logs](
   - restart Mando on both devices
   - toggle Wi-Fi off and on on the Android device
 - **Devices are on different networks**
-  - set a **Fallback IP** (for example a Tailscale address) in the Mac's device menu so Mando dials it directly
+  - if you use Tailscale, check that it was active on both devices while Mando was connected. Clear **Advanced → Fallback address** in the paired device's settings to use the shared address automatically.
+  - for another VPN, enter the peer's IP address or hostname there. If you're using a [self-hosted relay](../relay/README.md) and the devices can't reach each other directly, check that both have the same server address and the relay is on. Changes sync only once the devices can communicate.
   - if you run both Android packages, only one can listen on port `7913`. Mando can advertise another port on the LAN, but a direct connection to the phone's fallback IP uses `7913`. Pause sync in the old app, then pause and resume Mando to reclaim the port.
 - **The icon is blue, not green**
   - blue means "reachable through another device only"; the features that need a direct link (Universal Control, screen mirroring) will not work until it turns green

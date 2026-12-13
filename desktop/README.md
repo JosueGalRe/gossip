@@ -1,3 +1,4 @@
+<!-- Modified for Mando from vmd1/gossip. -->
 # desktop
 
 The Rust workspace that holds the **sans-IO core** of the Gossip protocol, `gossip-core`, the code that must be
@@ -64,11 +65,10 @@ Policy in the core: a trusted peer is dialed over the relay only after 8 s with 
 with the lower `deviceId`, and only if its signing key is known (its route tag derives from it). `screen.*` and
 `control.*` are refused on relayed links. A revoke moves the mesh to a new topic the revoked device never receives.
 
-### Relay directory
+### Relay directory (upstream compatibility)
 
-The relay address can move without an app release: the operator serves an HTTPS JSON blob with a `relayServer` key
-(`wss://host[:port]`), and the shells poll it, keep the last good copy and fall back to a built-in default. The core
-(`relay_directory.rs`, sans-IO) owns every decision; the shell does HTTP and a file:
+Mando's Mac and Android clients use only the address configured in `relay.config`. They never poll a directory.
+The shared core retains the directory helpers below for other clients. These helpers perform no network or file I/O.
 
 | Shell calls (FFI) | Meaning |
 |---|---|
@@ -76,11 +76,7 @@ The relay address can move without an app release: the operator serves an HTTPS 
 | `relay_directory_decide(cached_json, fetched_json)` | After a fetch (`fetched_json` is `None` when the request failed): `Adopt` (persist the raw body you fetched, apply `relay_server`, `changed` says whether to reconfigure), `KeepCached` (leave the file alone) or `NoDirectory` (use the default). The cached blob is re-validated, so a corrupt cache file is ignored. |
 | `RelayDirectoryScheduler` | `should_poll(now_ms, last_success_ms, last_attempt_ms, failures)`: on launch, then every 6 h with +-10% jitter, with 1 min doubling to 30 min backoff after failures; `should_poll_after_connect_failure(now_ms, last_attempt_ms)`: at most one extra poll per 10 min when the relay socket cannot connect; `reroll()` after each attempt. |
 
-Shell rules: HTTPS only, no redirect to another host, 10 s timeout, 64 KiB body cap, no cookies, credentials or
-identifiers (a generic `User-Agent` only); poll only while the relay is on; write the raw blob atomically (temp file,
-rename) only after it validated. Resolution order on each device: user custom URL (never read
-from the directory), cached/polled `relayServer`, built-in default. See [`docs/plans/relay.md`](../docs/plans/relay.md)
-"Relay directory" for the threat reasoning.
+See the [original relay design](../docs/plans/relay.md) for the upstream directory policy.
 
 ### Running the live test against a real relay
 

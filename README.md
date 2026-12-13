@@ -11,7 +11,7 @@
 **Your Mac and your Android devices, working as one.**
 
 Notifications, clipboard, Do Not Disturb, media, screen mirroring and Universal Control between a Mac and Android phones and tablets.
-Direct on your local network, optionally relayed (end-to-end encrypted) when you're away. No account.
+Connect directly over your local network or Tailscale, or use your own relay. No Mando account.
 
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 
@@ -30,7 +30,7 @@ Direct on your local network, optionally relayed (end-to-end encrypted) when you
 - **Richer notifications.** Sender photos, pictures, the app's own action buttons, suggested replies and live ongoing notifications such as progress, timers and calls, plus the phone's volume from the Mac.
 - **Chat notifications.** Mando’s Notifications inbox and the droplet show recent messages included by Android and can open a Slack, Discord or Telegram chat when a supported destination is available. Replies check that the phone still has the same notification.
 - **Last location.** On Android, choose a paired Mac and turn on **⋮ → Share last location**. Grant approximate location and keep sync running. Only that Mac gets the latest fix. Pause or restart ends sharing. Open Maps or clear the saved location from the device in Mando or the droplet’s battery menu.
-- **Tailscale, set up by itself.** Each device publishes its tailnet address, and when no fallback address was typed in, Mando dials a paired device's. Only Tailscale's range (`100.64.0.0/10`) is used, so a peer can't point the Mac's dials anywhere else.
+- **Automatic Tailscale connections.** Paired devices exchange their tailnet addresses (`100.64.0.0/10`) while connected. For another VPN or a fixed host, set **Advanced → Fallback address** on that device. Clear it to use Tailscale automatically again.
 - **One Mac workspace.** Open Mando from Spotlight or the menu bar. Choose a device, browse tools and change settings in one window. Mirrored screens and Android apps open separately; Messages can pop out too. `mando://mirror`, `mando://messages`, `mando://pair`, existing `connect://` links and Focus automations still work.
 - **Mando for Android.** Tap the trackpad to control your Mac or the keyboard to type immediately. Send files and Ring target the selected device. Clipboard history, Permissions and Sync settings belong to the phone. The theme follows Material You by default; choose Mint or another accent in Settings.
 - **File transfers on Android.** Offer files to a directly connected device from Mando or the Android share sheet. Accept or decline incoming files from the notification. Accepted files land in Downloads.
@@ -142,11 +142,12 @@ Then set up [**Shizuku**](docs/setup-shizuku.md) on the Android device (heavily 
 
 > [!IMPORTANT]
 > Keep every device on the **same version**. Update the Mac app and all your Android devices together.
+> Self-hosted-only relay support starts **after v2.6**. With relay enabled, v2.6 still checks the upstream directory even if you set a custom server.
 
 ## How it works
 
 - **Local first.** Devices find each other on the local network and connect directly over TCP. No account, no cloud, nothing sent to the project's authors.
-- **Away from home.** An optional relay (Settings → Relay, off by default) keeps paired devices connected. Everything is end-to-end encrypted between your devices; the relay only sees metadata. Run [your own](relay/README.md) if you prefer. Screen mirroring and Universal Control stay on the same network.
+- **Away from home.** If a direct connection isn't available, you can [run your own relay](relay/README.md). Save its `wss://` address under **Connectivity** on Mac or **Settings → Relay** on Android, then enable it. Mando has no default relay. The relay sees metadata, not message contents. Screen mirroring and Universal Control require a direct connection.
 - **Trust and encryption.** Noise `IK` sessions with pinned keys. You pair by QR code or typed code, and only devices you paired (or that a trusted device vouches for) are accepted.
 
 More in the [architecture overview](docs/architecture.md), the [relay threat model](docs/relay-threat-model.md) and the [FAQ](docs/faq.md).

@@ -28,8 +28,9 @@ using the Android share sheet and resuming after a connection or permission chan
 
 ## Capabilities and Constraints
 
-QR pairing and camera-free codes use different verification flows. The optional relay
-connects devices across networks; mirroring and Universal Control require a local link.
+QR pairing and camera-free codes use different verification flows. Mando connects directly
+over LAN or Tailscale. Relay is self-hosted only: no upstream directory or default server.
+Mirroring and Universal Control require a direct link.
 Android grants access per capability. Gossip is the protocol, Mando the app.
 
 ## Brand Commitments

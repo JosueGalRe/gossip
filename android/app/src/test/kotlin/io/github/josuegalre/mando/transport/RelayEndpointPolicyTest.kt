@@ -4,33 +4,12 @@ package io.github.josuegalre.mando.transport
 import io.github.josuegalre.mando.transport.RelayEndpointPolicy.Failure
 import io.github.josuegalre.mando.transport.RelayEndpointPolicy.Result
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RelayEndpointPolicyTest {
     private fun origin(text: String, loopback: Boolean = false): Any = RelayEndpointPolicy.normalizeOrigin(text, loopback).let { if (it is Result.Ok) it.origin else (it as Result.Error).failure }
-
-    @Test
-    fun resolutionOrderIsCustomThenDirectoryThenDefault() {
-        fun resolve(custom: String, directory: String?, fresh: Boolean = true) = RelayEndpointPolicy.resolve(custom, directory, fresh, allowInsecureLoopback = false)
-        assertEquals(RelayEndpointPolicy.Resolution("wss://gossip.vmd1.dev", RelayEndpointPolicy.Source.DEFAULT), resolve("", null))
-        assertEquals(RelayEndpointPolicy.Source.DEFAULT, resolve("  ", null)?.source)
-        assertEquals(RelayEndpointPolicy.Resolution("wss://eu.vmd1.dev", RelayEndpointPolicy.Source.DIRECTORY), resolve("", "wss://eu.vmd1.dev"))
-        assertEquals(RelayEndpointPolicy.Source.CACHED_OFFLINE, resolve("", "wss://eu.vmd1.dev", fresh = false)?.source)
-        assertEquals(RelayEndpointPolicy.Resolution("wss://my.example.com", RelayEndpointPolicy.Source.CUSTOM), resolve("wss://my.example.com/connect", "wss://eu.vmd1.dev"))
-        assertEquals("an unusable directory answer falls back to the default", RelayEndpointPolicy.Source.DEFAULT, resolve("", "ws://evil.example.com")?.source)
-        assertNull("an invalid custom address is an error, not a silent fallback", resolve("ws://my.example.com", "wss://eu.vmd1.dev"))
-        assertEquals("gossip.vmd1.dev", resolve("", null)?.host)
-    }
-
-    @Test
-    fun theDirectoryEndpointIsTheRealApiUrl() {
-        assertFalse(RelayEndpointPolicy.isDirectoryPlaceholder())
-        assertEquals("https://api.vmd1.dev/v1/config/gossip", RelayEndpointPolicy.DIRECTORY_ENDPOINT)
-        assertTrue(RelayEndpointPolicy.isDirectoryPlaceholder("https://api.vmd1.dev/TODO-directory"))
-    }
 
     @Test
     fun normalizesWssAddresses() {

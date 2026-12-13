@@ -181,7 +181,6 @@ class SyncForegroundService : Service() {
         )
         controlSessionState.register(messageRouter)
         observeRemoteAccess()
-        val relayDirectory = io.github.josuegalre.mando.transport.RelayDirectoryService.getInstance(applicationContext)
         transportManager = TransportManager(
             context = applicationContext,
             identityKeyStore = identity,
@@ -190,18 +189,12 @@ class SyncForegroundService : Service() {
             deviceType = deviceType,
             isMessageAllowed = featureSettings::isMessageAllowed,
             initialDisabledFeatures = featureSettings.disabled.value.map(::coreFeatureKey),
-            relayTopicStore = io.github.josuegalre.mando.transport.RelayTopicStore.getInstance(applicationContext),
-            relayDirectory = relayDirectory
+            relayTopicStore = io.github.josuegalre.mando.transport.RelayTopicStore.getInstance(applicationContext)
         )
-        // The relay is opt-in (Settings > Relay): push the user's choice to the engine now and on every change. With the
-        // custom address (if set) wins, then the relay the directory names, then the built-in default.
         val relaySettings = io.github.josuegalre.mando.transport.RelaySettings.getInstance(applicationContext)
         shareRelaySettings(relaySettings)
-        kotlinx.coroutines.flow.combine(relaySettings.enabled, relaySettings.customUrl, relayDirectory.state) { _, _, directory ->
-            relayDirectory.wanted = relaySettings.enabled.value // polled only while the relay is on
-            relaySettings.configuration(directory.cachedOrigin, directory.isFresh, directory.awaitingFirstAnswer)
-        }
-            .onEach { transportManager.setRelayEnabled(it.enabled, it.origin) }
+        relaySettings.config
+            .onEach { transportManager.setRelayEnabled(it.enabled, it.customUrl) }
             .launchIn(serviceScope)
         // The engine applies the same per-feature gate on delivery, so it needs to hear about every change.
         featureSettings.disabled
@@ -808,16 +801,12 @@ class SyncForegroundService : Service() {
             slot, kotlinx.serialization.json.Json.parseToJsonElement(uniffi.gossip_ffi.relayConfigPayload(config))
         )
         settings.onChange = { publish(it) }
-        if (settings.changedAt > 0) publish(settings.config)
+        settings.config.value.takeIf { it.changedAt > 0 }?.let(::publish)
         serviceScope.launch {
             transportManager.stateChanges.collect { change ->
                 if (change.slot != slot) return@collect
                 val parsed = change.value?.toString()?.let { uniffi.gossip_ffi.relayConfigParse(it) } ?: return@collect
-                // A malformed custom address from a peer must not become this device's relay.
-                val url = parsed.customUrl
-                val normalized = if (url == null) null else (io.github.josuegalre.mando.transport.RelayEndpointPolicy.normalizeOrigin(url)
-                    as? io.github.josuegalre.mando.transport.RelayEndpointPolicy.Result.Ok)?.origin ?: return@collect
-                settings.adopt(parsed.copy(customUrl = normalized))
+                settings.adopt(parsed)
             }
         }
     }

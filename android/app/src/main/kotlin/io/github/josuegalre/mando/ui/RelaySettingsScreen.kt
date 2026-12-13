@@ -36,7 +36,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import io.github.josuegalre.mando.transport.RelayDirectoryService
 import io.github.josuegalre.mando.transport.RelayEndpointPolicy
 import io.github.josuegalre.mando.transport.RelaySettings
 import kotlinx.coroutines.flow.StateFlow
@@ -46,10 +45,9 @@ class RelayUiState(val status: StateFlow<String>, val idle: StateFlow<Boolean>, 
 
 /** What the Settings status line says about the relay, from the engine's `relay_status` string. */
 object RelayStatusText {
-    fun line(enabled: Boolean, hasOrigin: Boolean, status: String, idle: Boolean, errorCode: String?): String {
+    fun line(enabled: Boolean, status: String, idle: Boolean, errorCode: String?): String {
         if (!enabled) return "Off"
-        if (!hasOrigin) return "The custom relay address is not valid"
-        if (idle) return "On, waiting: all your devices are on this network"
+        if (idle) return "On, waiting: all your devices are connected directly"
         return when (status) {
             "joined" -> "Connected to the relay"
             "connecting" -> "Connecting…"
@@ -67,27 +65,6 @@ object RelayStatusText {
     }
 }
 
-/** Where the relay in use came from, for the Settings line. */
-object RelaySourceText {
-    fun label(source: RelayEndpointPolicy.Source): String = when (source) {
-        RelayEndpointPolicy.Source.CUSTOM -> "custom"
-        RelayEndpointPolicy.Source.DIRECTORY -> "directory"
-        RelayEndpointPolicy.Source.CACHED_OFFLINE -> "cached (offline)"
-        RelayEndpointPolicy.Source.DEFAULT -> "default"
-    }
-
-    fun lastCheck(lastSuccessMs: Long?, nowMs: Long = System.currentTimeMillis()): String {
-        if (lastSuccessMs == null) return "never"
-        val minutes = ((nowMs - lastSuccessMs) / 60_000).coerceAtLeast(0)
-        return when {
-            minutes < 1 -> "just now"
-            minutes < 60 -> "$minutes min ago"
-            minutes < 48 * 60 -> "${minutes / 60} h ago"
-            else -> "${minutes / (24 * 60)} days ago"
-        }
-    }
-}
-
 fun relayFailureMessage(failure: RelayEndpointPolicy.Failure): String = when (failure) {
     RelayEndpointPolicy.Failure.MALFORMED -> "That is not a valid address. Use the form wss://relay.example.com"
     RelayEndpointPolicy.Failure.INSECURE_SCHEME -> "The address must start with wss:// (an encrypted connection)."
@@ -98,9 +75,9 @@ fun relayFailureMessage(failure: RelayEndpointPolicy.Failure): String = when (fa
 /** Settings > Relay: the opt-in for connecting to paired devices when they are not on the same network. Off by default. */
 @Composable
 fun ColumnScope.RelaySettingsContent(settings: RelaySettings, state: RelayUiState?) {
-    val enabled by settings.enabled.collectAsState()
-    val customUrl by settings.customUrl.collectAsState()
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val config by settings.config.collectAsState()
+    val enabled = config.enabled
+    val customUrl = config.customUrl.orEmpty()
     val focus = LocalFocusManager.current
     var draft by rememberSaveable { mutableStateOf<String?>(null) }
     val text = draft ?: customUrl
@@ -122,44 +99,36 @@ fun ColumnScope.RelaySettingsContent(settings: RelaySettings, state: RelayUiStat
         onDispose { pending?.let(settings::setCustomUrl) }
     }
 
-    val directoryService = remember(context) { RelayDirectoryService.getInstance(context) }
-    val directory by directoryService.state.collectAsState()
-    val resolution = RelayEndpointPolicy.resolve(customUrl, directory.cachedOrigin, directory.isFresh)
     val status = state?.status.collectWhileBound()
     val idle = state?.idle.collectWhileBound() ?: false
     val errorCode = state?.errorCode.collectWhileBound()
     val colors = MaterialTheme.colorScheme
     SettingsGroup {
-        SettingSwitch("Use relay", "Stay connected across networks. Mando prefers a local connection.",
-            enabled, settings::setEnabled)
+        SettingSwitch("Use self-hosted relay", "Local network and Tailscale connections are automatic. A relay needs your own server.",
+            enabled, settings::setEnabled, enabled = enabled || (customUrl.isNotEmpty() && !changed))
         Row(Modifier.fillMaxWidth().background(colors.surfaceContainer, MaterialTheme.shapes.small)
             .padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             SettingsIcon(Icons.Default.Dns)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     if (enabled && status == null) "Waiting for sync"
-                    else RelayStatusText.line(enabled, resolution != null, status.orEmpty(), idle, errorCode),
+                    else RelayStatusText.line(enabled, status.orEmpty(), idle, errorCode),
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleSmall
                 )
-                if (resolution != null) {
-                    Text("${resolution.host} · ${RelaySourceText.label(resolution.source)}",
+                if (customUrl.isNotEmpty()) {
+                    Text(customUrl,
                         style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                }
-                if (!RelayEndpointPolicy.isDirectoryPlaceholder()) {
-                    Text("Directory checked: ${RelaySourceText.lastCheck(directory.lastSuccessMs)}",
-                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
             }
         }
     }
-    Text("Server", style = MaterialTheme.typography.titleMedium, color = colors.primary)
     Column {
         OutlinedTextField(
             value = text, onValueChange = { draft = it.takeUnless { address -> address == customUrl } },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("Custom address") }, placeholder = { Text("wss://relay.example.com") },
+            label = { Text("Server address") }, placeholder = { Text("wss://relay.example.com") },
             shape = MaterialTheme.shapes.large,
-            supportingText = { Text(error ?: "Leave blank to use the directory. Mando keeps the last address for offline use.") },
+            supportingText = { Text(error ?: "Save the address before turning on the relay. These settings sync across paired devices.") },
             singleLine = true, isError = error != null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { commit() })
@@ -168,10 +137,10 @@ fun ColumnScope.RelaySettingsContent(settings: RelaySettings, state: RelayUiStat
             if (changed) {
                 TextButton(onClick = { draft = null; focus.clearFocus() }) { Text("Undo") }
                 FilledTonalButton(onClick = ::commit, enabled = error == null) {
-                    Text(if (trimmed.isEmpty()) "Use directory" else "Save address")
+                    Text(if (trimmed.isEmpty()) "Clear address" else "Save address")
                 }
             } else if (customUrl.isNotEmpty()) {
-                TextButton(onClick = { draft = null; settings.setCustomUrl("") }) { Text("Use directory") }
+                TextButton(onClick = { draft = null; settings.setCustomUrl("") }) { Text("Clear address") }
             }
         }
     }
@@ -180,6 +149,6 @@ fun ColumnScope.RelaySettingsContent(settings: RelaySettings, state: RelayUiStat
         Text("Your devices encrypt content end to end. The relay can see network addresses, timing and data volume.",
             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
     }
-    Text("Screen mirroring and Universal Control still need the same network.",
+    Text("Screen mirroring and Universal Control need a direct connection.",
         style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
 }

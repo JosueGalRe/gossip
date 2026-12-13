@@ -1,3 +1,4 @@
+// Modified for Mando from vmd1/gossip.
 import Foundation
 import Network
 import CryptoKit
@@ -158,9 +159,7 @@ final class TransportManager: ObservableObject {
     private let trustedDevices: TrustedDevicesStore
     private let relaySettings: RelaySettings
     private let topicStore: RelayTopicStore
-    let relayDirectory: RelayDirectoryService
     private var relaySettingsObserver: AnyCancellable?
-    private var relayDirectoryObserver: AnyCancellable?
     /// Actions produced while loading the persisted topic, executed with the first tick.
     private var startupActions: [CoreBridge.BridgeAction] = []
     private var relayConnection: RelayConnection?
@@ -227,13 +226,11 @@ final class TransportManager: ObservableObject {
     private static let queueKey = DispatchSpecificKey<Void>()
 
     init(trustedDevices: TrustedDevicesStore = .shared, identity: IdentityKeyStore = .shared,
-         relaySettings: RelaySettings = .shared, topicStore: RelayTopicStore = .shared,
-         relayDirectory: RelayDirectoryService = .shared) {
+         relaySettings: RelaySettings = .shared, topicStore: RelayTopicStore = .shared) {
         self.trustedDevices = trustedDevices
         self.identity = identity
         self.relaySettings = relaySettings
         self.topicStore = topicStore
-        self.relayDirectory = relayDirectory
         queue.setSpecific(key: Self.queueKey, value: ())
         observeFeatureSettings()
         observeRelaySettings()
@@ -252,12 +249,7 @@ final class TransportManager: ObservableObject {
         }
         addOnStateChanged { [weak self] change in
             guard let self, change.slot == slot, let json = change.valueJSON,
-                  var incoming = GossipCoreKit.relayConfigParse(valueJson: json) else { return }
-            // A malformed custom address from a peer must not become this device's relay.
-            if let url = incoming.customUrl {
-                guard case .success(let origin) = RelayEndpointPolicy.normalizeOrigin(url) else { return }
-                incoming.customUrl = origin
-            }
+                  let incoming = GossipCoreKit.relayConfigParse(valueJson: json) else { return }
             self.relaySettings.adopt(incoming)
         }
     }
@@ -270,24 +262,11 @@ final class TransportManager: ObservableObject {
         // `@Published` emits before the value is stored; read it after the current main-thread turn.
         .receive(on: DispatchQueue.main)
         .sink { [weak self] in self?.applyRelaySettings() }
-        // A different relay named by the directory reconfigures the relay cleanly (the engine closes the old socket and
-        // reconnects); re-applying an unchanged one is a no-op.
-        relayDirectoryObserver = Publishers.Merge(
-            relayDirectory.$cachedOrigin.map { _ in () }, relayDirectory.$awaitingFirstAnswer.map { _ in () }
-        )
-            .dropFirst(2)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.applyRelaySettings() }
     }
 
-    /// Pushes the user's relay preferences to the engine. The relay is the custom address if set, else the one the relay
-    /// directory names, else the built-in default; an invalid custom address leaves the relay off. The directory is
-    /// polled only while the relay is switched on.
     func applyRelaySettings() {
-        let configuration = relaySettings.configuration(directoryOrigin: relayDirectory.cachedOrigin, directoryIsFresh: relayDirectory.isFresh,
-                                                          awaitingDirectory: relayDirectory.awaitingFirstAnswer)
-        relayDirectory.setActive(relaySettings.enabled && configuration.resolution != nil)
-        setRelayEnabled(configuration.enabled, origin: configuration.origin)
+        let config = relaySettings.config
+        setRelayEnabled(config.enabled, origin: config.customUrl)
     }
 
     /// Turns the relay on or off. `origin` is the normalized `wss://host[:port]` (`RelayEndpointPolicy`); enabling
@@ -438,7 +417,6 @@ final class TransportManager: ObservableObject {
         redialTimer = nil
         engineTimer?.cancel()
         engineTimer = nil
-        relayDirectory.setActive(false)
         discovery.stopAdvertising()
         discovery.stopBrowsing()
         onQueue {
@@ -979,12 +957,10 @@ final class TransportManager: ObservableObject {
         }
         relayGeneration += 1
         let generation = relayGeneration
-        var everOpened = false
         relayConnection = RelayConnection(
             url: url, queue: queue,
             onOpen: { [weak self] in
                 guard let self, self.relayGeneration == generation else { return }
-                everOpened = true
                 self.process(self.bridge.relaySocketOpened())
             },
             onText: { [weak self] text in
@@ -998,8 +974,6 @@ final class TransportManager: ObservableObject {
             onClosed: { [weak self] in
                 guard let self, self.relayGeneration == generation else { return }
                 self.relayConnection = nil
-                // A socket that never opened is a connect failure: the relay may have moved, so ask the directory.
-                if !everOpened { self.relayDirectory.noteRelayConnectFailure() }
                 self.process(self.bridge.relaySocketClosed())
             }
         )

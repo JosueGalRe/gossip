@@ -11,91 +11,69 @@ import uniffi.gossip_ffi.RelayConfig
 import uniffi.gossip_ffi.relayConfigNextChangedAt
 import uniffi.gossip_ffi.relayConfigSupersedes
 
-/**
- * This device's relay preferences (plain [SharedPreferences], never sent over the wire). Off by default: until the user
- * turns it on, the app opens no relay socket at all. Mirrors the Mac's `RelaySettings`.
- */
+/** Publish the switch and server together: a peer can change both in a single edit. */
 class RelaySettings(private val prefs: SharedPreferences, private val now: () -> Long = System::currentTimeMillis) {
-    private val _enabled = MutableStateFlow(prefs.getBoolean(KEY_ENABLED, false))
-    private val _customUrl = MutableStateFlow(prefs.getString(KEY_CUSTOM_URL, "") ?: "")
+    private val _config: MutableStateFlow<RelayConfig>
+    val config: StateFlow<RelayConfig> get() = _config
 
-    val enabled: StateFlow<Boolean> = _enabled
-    val customUrl: StateFlow<String> = _customUrl
-
-    /**
-     * When the user last edited these settings (ms since the epoch; 0 = never). The newest edit wins across the mesh
-     * (`desktop/core/src/features/relay_config.rs`); adopting a peer's choice keeps the peer's timestamp.
-     */
-    @Volatile var changedAt: Long = prefs.getLong(KEY_CHANGED_AT, 0L)
-        private set
+    init {
+        val saved = prefs.getString(KEY_CUSTOM_URL, "").orEmpty()
+        val origin = normalized(saved)
+        val wasEnabled = prefs.getBoolean(KEY_ENABLED, false)
+        // Don't publish a legacy opt-in or a malformed address as a request to clear another device's server.
+        val unusable = origin == null && (wasEnabled || saved.isNotEmpty())
+        val changedAt = if (unusable) 0L else prefs.getLong(KEY_CHANGED_AT, 0L)
+        _config = MutableStateFlow(RelayConfig(wasEnabled && origin != null, origin, changedAt))
+    }
 
     /** Called after a local edit or an adoption, so the transport can publish the `relay.config` slot. */
     @Volatile var onChange: ((RelayConfig) -> Unit)? = null
 
-    /** What the mesh shares: the on/off choice and the custom address (null when unset). */
-    val config: RelayConfig
-        get() = RelayConfig(_enabled.value, _customUrl.value.ifEmpty { null }, changedAt)
+    private fun normalized(url: String): String? =
+        (RelayEndpointPolicy.normalizeOrigin(url) as? RelayEndpointPolicy.Result.Ok)?.origin
 
-    /** A user edit: stamps the change so it propagates, then publishes it. */
     fun setEnabled(value: Boolean) {
-        val cb = synchronized(this) {
-            if (value == _enabled.value) return
-            prefs.edit().putBoolean(KEY_ENABLED, value).apply()
-            _enabled.value = value
-            stamp()
+        val snapshot = synchronized(this) {
+            val current = config.value
+            if (value == current.enabled || value && current.customUrl == null) return
+            save(current.copy(enabled = value, changedAt = relayConfigNextChangedAt(now(), current.changedAt)))
         }
-        cb()
+        onChange?.invoke(snapshot)
     }
 
     fun setCustomUrl(value: String) {
-        val cb = synchronized(this) {
-            if (value == _customUrl.value) return
-            prefs.edit().putString(KEY_CUSTOM_URL, value).apply()
-            _customUrl.value = value
-            stamp()
+        val origin = if (value.isEmpty()) null else normalized(value) ?: return
+        val snapshot = synchronized(this) {
+            val current = config.value
+            if (origin == current.customUrl) return
+            save(RelayConfig(current.enabled && origin != null, origin, relayConfigNextChangedAt(now(), current.changedAt)))
         }
-        cb()
+        onChange?.invoke(snapshot)
     }
 
-    private fun stamp(): () -> Unit {
-        changedAt = relayConfigNextChangedAt(now(), changedAt)
-        prefs.edit().putLong(KEY_CHANGED_AT, changedAt).apply()
-        val snapshot = config
-        return { onChange?.invoke(snapshot) }
+    private fun save(next: RelayConfig): RelayConfig {
+        prefs.edit().putBoolean(KEY_ENABLED, next.enabled).putString(KEY_CUSTOM_URL, next.customUrl.orEmpty())
+            .putLong(KEY_CHANGED_AT, next.changedAt).apply()
+        _config.value = next
+        return next
     }
 
     /**
      * Adopts a newer choice from a paired device. Keeps the peer's timestamp (so re-applying it, or hearing it echoed back,
-     * changes nothing) and never bumps [changedAt] itself. Returns whether anything changed.
+     * changes nothing) and never bumps `changedAt` itself. Returns whether anything changed.
      */
     fun adopt(incoming: RelayConfig): Boolean {
-        val snapshot = synchronized(this) {
-            if (!relayConfigSupersedes(incoming, config)) return false
-            val url = incoming.customUrl ?: ""
-            prefs.edit().putBoolean(KEY_ENABLED, incoming.enabled).putString(KEY_CUSTOM_URL, url)
-                .putLong(KEY_CHANGED_AT, incoming.changedAt).apply()
-            changedAt = incoming.changedAt
-            _customUrl.value = url
-            _enabled.value = incoming.enabled
-            config
+        // Older clients can enable a directory-selected relay without specifying a server.
+        val origin = incoming.customUrl?.let { normalized(it) ?: return false }
+        if (incoming.enabled && origin == null) return false
+        val next = incoming.copy(customUrl = origin)
+        synchronized(this) {
+            if (!relayConfigSupersedes(next, config.value)) return false
+            save(next)
         }
-        onChange?.invoke(snapshot)
+        onChange?.invoke(next)
         return true
     }
-
-    /**
-     * What the engine should be configured with: the custom address, else the relay the directory names, else the built-in
-     * default. A `null` origin only when the custom address is invalid (a typo must not silently send traffic elsewhere).
-     * [awaitingDirectory] (first run, polling on, nothing cached, first poll not finished; bounded by the 10 s request
-     * timeout) holds the relay back rather than connecting to the default just before the directory names another relay.
-     */
-    fun configuration(directoryOrigin: String? = null, directoryIsFresh: Boolean = false, awaitingDirectory: Boolean = false): Configuration {
-        val resolution = RelayEndpointPolicy.resolve(_customUrl.value, directoryOrigin, directoryIsFresh) ?: return Configuration(false, null)
-        if (awaitingDirectory && resolution.source == RelayEndpointPolicy.Source.DEFAULT) return Configuration(false, null)
-        return if (_enabled.value) Configuration(true, resolution.origin) else Configuration(false, null)
-    }
-
-    data class Configuration(val enabled: Boolean, val origin: String?)
 
     companion object {
         private const val PREFS_NAME = "relay_settings"

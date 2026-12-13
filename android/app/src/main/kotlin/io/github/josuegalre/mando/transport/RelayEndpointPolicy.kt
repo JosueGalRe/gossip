@@ -8,24 +8,12 @@ import java.net.URISyntaxException
 /**
  * Which relay addresses this app is willing to open a socket to. The Rust engine accepts any `ws(s)://` origin (it is
  * shell policy, see `desktop/README.md`); this is where the shell enforces `wss://` only in release
- * builds, whichever host the user or the directory names. Debug builds additionally allow plain `ws://` to localhost, 127.0.0.1 and 10.0.2.2 (the emulator's
+ * builds. Debug builds additionally allow plain `ws://` to localhost, 127.0.0.1 and 10.0.2.2 (the emulator's
  * alias for its host), for local development and the relay end-to-end test. Mirrors the Mac's `RelayEndpointPolicy`.
  *
  * Pure Kotlin (`java.net.URI`), so the JVM unit tests cover it.
  */
 object RelayEndpointPolicy {
-    /** The hosted relay. Also the fallback whenever there is no custom address and no directory answer. */
-    const val DEFAULT_ORIGIN = "wss://gossip.vmd1.dev"
-
-    /**
-     * THE ONE PLACE to set the relay directory's HTTPS URL: an endpoint returning JSON with a `relayServer` key that names
-     * the current relay. While it is this placeholder the app does not poll at all (that is not an error): it just uses
-     * [DEFAULT_ORIGIN]. See `docs/plans/relay.md` "Relay directory".
-     */
-    const val DIRECTORY_ENDPOINT = "https://api.vmd1.dev/v1/config/gossip"
-
-    fun isDirectoryPlaceholder(endpoint: String = DIRECTORY_ENDPOINT): Boolean = endpoint.endsWith("/TODO-directory")
-
     /** True only in debug builds. */
     val allowsInsecureLoopback: Boolean get() = BuildConfig.DEBUG
 
@@ -40,7 +28,7 @@ object RelayEndpointPolicy {
     fun isLoopback(host: String): Boolean = host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]" || host == "10.0.2.2"
 
     /**
-     * Parses an address typed by the user (or the default) into the `wss://host[:port]` form the engine signs into joins.
+     * Parses a configured address into the `wss://host[:port]` form the engine signs into joins.
      * Accepts a trailing `/` or `/connect`; rejects credentials, queries, fragments and other paths, and `ws://` unless it
      * points at loopback in a debug build.
      */
@@ -60,34 +48,6 @@ object RelayEndpointPolicy {
         val host = if (rawHost.contains(":") && !rawHost.startsWith("[")) "[$rawHost]" else rawHost
         val port = if (uri.port != -1) ":${uri.port}" else ""
         return Result.Ok("$scheme://$host$port")
-    }
-
-    enum class Source { CUSTOM, DIRECTORY, CACHED_OFFLINE, DEFAULT }
-
-    data class Resolution(val origin: String, val source: Source) {
-        val host: String get() = hostOf(origin) ?: origin
-    }
-
-    /**
-     * The relay to use: the user's custom address, else the directory's `relayServer` (cached or freshly polled), else the
-     * built-in default. `null` only for an invalid custom address, which is an error rather than a silent fallback.
-     */
-    fun resolve(
-        customUrl: String,
-        directoryOrigin: String? = null,
-        directoryIsFresh: Boolean = false,
-        allowInsecureLoopback: Boolean = this.allowsInsecureLoopback
-    ): Resolution? {
-        if (customUrl.isNotBlank()) {
-            val ok = normalizeOrigin(customUrl, allowInsecureLoopback) as? Result.Ok ?: return null
-            return Resolution(ok.origin, Source.CUSTOM)
-        }
-        if (directoryOrigin != null) {
-            (normalizeOrigin(directoryOrigin, allowInsecureLoopback) as? Result.Ok)?.let {
-                return Resolution(it.origin, if (directoryIsFresh) Source.DIRECTORY else Source.CACHED_OFFLINE)
-            }
-        }
-        return Resolution((normalizeOrigin(DEFAULT_ORIGIN, allowInsecureLoopback = false) as Result.Ok).origin, Source.DEFAULT)
     }
 
     /**

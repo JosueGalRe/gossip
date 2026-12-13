@@ -16,20 +16,18 @@ class RelaySettingsTest {
         val settings = RelaySettings(FakeSharedPreferences()) { 1_000L }
         val published = mutableListOf<uniffi.gossip_ffi.RelayConfig>()
         settings.onChange = { published += it }
-        assertEquals(0L, settings.changedAt)
+        assertEquals(0L, settings.config.value.changedAt)
         // A device that was never edited adopts a peer's choice, keeping the peer's timestamp.
         val theirs = uniffi.gossip_ffi.RelayConfig(true, "wss://eu.example.com", 500L)
         assertTrue(settings.adopt(theirs))
-        assertTrue(settings.enabled.value)
-        assertEquals("wss://eu.example.com", settings.customUrl.value)
-        assertEquals(500L, settings.changedAt)
+        assertEquals(theirs, settings.config.value)
         // Applying it again, or an older choice, changes nothing.
         assertFalse(settings.adopt(theirs))
         assertFalse(settings.adopt(uniffi.gossip_ffi.RelayConfig(false, null, 400L)))
-        assertTrue(settings.enabled.value)
+        assertTrue(settings.config.value.enabled)
         // A local edit is stamped and published, and beats what was adopted.
         settings.setEnabled(false)
-        assertEquals(1_000L, settings.changedAt)
+        assertEquals(1_000L, settings.config.value.changedAt)
         assertEquals(false, published.last().enabled)
         assertFalse(settings.adopt(theirs))
         // Setting the same value is not an edit.
@@ -39,33 +37,49 @@ class RelaySettingsTest {
     }
 
     @Test
-    fun offByDefaultAndTheBuiltInDefaultNeedsNoSetup() {
-        val settings = RelaySettings(FakeSharedPreferences())
-        assertFalse(settings.enabled.value)
-        assertEquals(RelaySettings.Configuration(false, null), settings.configuration())
-        settings.setEnabled(true)
-        assertEquals(RelaySettings.Configuration(true, "wss://gossip.vmd1.dev"), settings.configuration())
-        assertEquals(RelaySettings.Configuration(true, "wss://eu.vmd1.dev"), settings.configuration("wss://eu.vmd1.dev", true))
-        assertEquals("held back while the first directory answer is pending", RelaySettings.Configuration(false, null), settings.configuration(awaitingDirectory = true))
-        settings.setCustomUrl("wss://my.relay.test")
-        assertEquals("custom wins and never waits", RelaySettings.Configuration(true, "wss://my.relay.test"), settings.configuration("wss://eu.vmd1.dev", true, awaitingDirectory = true))
+    fun oldOptInWithoutAServerDoesNotPropagateOrReactivate() {
+        val prefs = FakeSharedPreferences()
+        prefs.edit().putBoolean("relay_enabled", true).putLong("relay_changed_at", 900L).apply()
+        val settings = RelaySettings(prefs)
+        assertFalse(settings.config.value.enabled)
+        assertEquals(0L, settings.config.value.changedAt)
+        assertTrue(settings.adopt(uniffi.gossip_ffi.RelayConfig(true, "wss://my.relay.test/connect", 500L)))
+        assertFalse(settings.adopt(uniffi.gossip_ffi.RelayConfig(true, null, 901L)))
+        assertFalse(settings.adopt(uniffi.gossip_ffi.RelayConfig(true, "ws://insecure.test", 902L)))
+        assertEquals("wss://my.relay.test", settings.config.value.customUrl)
+        assertTrue(settings.config.value.enabled)
     }
 
     @Test
-    fun aValidCustomAddressEnablesItAndPersists() {
+    fun requiresAServerAndDisablesRelayWhenCleared() {
         val prefs = FakeSharedPreferences()
-        RelaySettings(prefs).apply { setEnabled(true); setCustomUrl("wss://my.relay.test") }
+        val settings = RelaySettings(prefs)
+        settings.setEnabled(true)
+        assertFalse(settings.config.value.enabled)
+        settings.setCustomUrl("wss://my.relay.test")
+        assertFalse(settings.config.value.enabled)
+        settings.setEnabled(true)
         val reloaded = RelaySettings(prefs)
-        assertTrue(reloaded.enabled.value)
-        assertEquals(RelaySettings.Configuration(true, "wss://my.relay.test"), reloaded.configuration())
-        reloaded.setEnabled(false)
-        assertEquals(RelaySettings.Configuration(false, null), reloaded.configuration())
+        assertTrue(reloaded.config.value.enabled)
+        assertEquals("wss://my.relay.test", reloaded.config.value.customUrl)
+        val edits = mutableListOf<uniffi.gossip_ffi.RelayConfig>()
+        reloaded.onChange = { edits += it }
+        reloaded.setCustomUrl("ws://insecure.test")
+        assertEquals("wss://my.relay.test", reloaded.config.value.customUrl)
+        assertTrue(reloaded.config.value.enabled)
+        reloaded.setCustomUrl("")
+        assertFalse(edits.single().enabled)
+        assertNull(edits.single().customUrl)
+        assertEquals(edits.single(), RelaySettings(prefs).config.value)
     }
 
     @Test
     fun anInvalidCustomAddressNeverReachesTheEngine() {
-        val settings = RelaySettings(FakeSharedPreferences()).apply { setEnabled(true); setCustomUrl("ws://insecure.test") }
-        assertEquals(RelaySettings.Configuration(false, null), settings.configuration("wss://eu.vmd1.dev", true))
+        val prefs = FakeSharedPreferences()
+        prefs.edit().putBoolean("relay_enabled", true).putString("relay_custom_url", "ws://insecure.test").apply()
+        val settings = RelaySettings(prefs)
+        assertFalse(settings.config.value.enabled)
+        assertNull(settings.config.value.customUrl)
     }
 
     @Test
@@ -84,10 +98,9 @@ class RelaySettingsTest {
 
     @Test
     fun statusLinesFollowTheEngineState() {
-        fun line(enabled: Boolean = true, origin: Boolean = true, status: String = "joined", idle: Boolean = false, error: String? = null) =
-            RelayStatusText.line(enabled, origin, status, idle, error)
+        fun line(enabled: Boolean = true, status: String = "joined", idle: Boolean = false, error: String? = null) =
+            RelayStatusText.line(enabled, status, idle, error)
         assertEquals("Off", line(enabled = false))
-        assertEquals("The custom relay address is not valid", line(origin = false))
         assertEquals("Connected to the relay", line())
         assertEquals("Connecting…", line(status = "connecting"))
         assertEquals("Not connected, retrying", line(status = "disconnected"))

@@ -1,9 +1,9 @@
+// Modified for Mando from vmd1/gossip.
 import Foundation
 import Combine
 import GossipCoreKit
 
-/// This Mac's relay preferences (`UserDefaults`, never sent over the wire). Off by default: until the user turns it on,
-/// the app opens no relay socket at all.
+/// The relay choice is shared across paired devices. Only a configured server can be enabled.
 final class RelaySettings: ObservableObject {
     static let shared = RelaySettings()
 
@@ -23,9 +23,14 @@ final class RelaySettings: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        enabled = defaults.bool(forKey: Self.enabledKey)
-        customURL = defaults.string(forKey: Self.customURLKey) ?? ""
-        changedAt = Int64(defaults.object(forKey: Self.changedAtKey) as? Int ?? 0)
+        let saved = defaults.string(forKey: Self.customURLKey) ?? ""
+        let origin = try? RelayEndpointPolicy.normalizeOrigin(saved).get()
+        customURL = origin ?? ""
+        let wasEnabled = defaults.bool(forKey: Self.enabledKey)
+        enabled = origin != nil && wasEnabled
+        // Don't publish a legacy opt-in or a malformed address as a request to clear another device's server.
+        let unusable = origin == nil && (wasEnabled || !saved.isEmpty)
+        changedAt = unusable ? 0 : Int64(defaults.integer(forKey: Self.changedAtKey))
     }
 
     /// What the mesh shares: the on/off choice and the custom address (nil when unset).
@@ -35,17 +40,20 @@ final class RelaySettings: ObservableObject {
 
     /// A user edit: stamps the change so it propagates, then publishes it.
     func setEnabled(_ value: Bool) {
-        let changed = value != enabled
+        guard value != enabled, !value || !customURL.isEmpty else { return }
         defaults.set(value, forKey: Self.enabledKey)
         enabled = value
-        if changed { stampAndPublish() }
+        stampAndPublish()
     }
 
     func setCustomURL(_ value: String) {
-        let changed = value != customURL
-        defaults.set(value, forKey: Self.customURLKey)
-        customURL = value
-        if changed { stampAndPublish() }
+        let origin = (try? RelayEndpointPolicy.normalizeOrigin(value).get()) ?? ""
+        guard origin != customURL, !origin.isEmpty || value.isEmpty else { return }
+        if origin.isEmpty { enabled = false }
+        defaults.set(enabled, forKey: Self.enabledKey)
+        defaults.set(origin, forKey: Self.customURLKey)
+        customURL = origin
+        stampAndPublish()
     }
 
     private func stampAndPublish() {
@@ -58,6 +66,12 @@ final class RelaySettings: ObservableObject {
     /// back, changes nothing) and never bumps `changedAt` itself. Returns whether anything changed.
     @discardableResult
     func adopt(_ incoming: GossipCoreKit.RelayConfig) -> Bool {
+        // Older clients can enable a directory-selected relay without specifying a server.
+        var incoming = incoming
+        if let url = incoming.customUrl {
+            guard case .success(let origin) = RelayEndpointPolicy.normalizeOrigin(url) else { return false }
+            incoming.customUrl = origin
+        } else if incoming.enabled { return false }
         guard relayConfigSupersedes(candidate: incoming, current: config) else { return false }
         let url = incoming.customUrl ?? ""
         defaults.set(incoming.enabled, forKey: Self.enabledKey)
@@ -68,20 +82,6 @@ final class RelaySettings: ObservableObject {
         changedAt = incoming.changedAt
         onChange?(config)
         return true
-    }
-
-    /// What the engine should be configured with. `nil` origin only when the custom address is invalid (a typo must not
-    /// silently send traffic elsewhere). Otherwise: custom address, else the directory's relay, else the built-in default.
-    ///
-    /// `awaitingDirectory` is true on a first run with polling on and nothing cached, until the first poll has finished
-    /// (it is bounded by the 10 s request timeout): the relay is held back rather than connecting to the default when
-    /// the directory is about to say otherwise. A custom address never waits.
-    func configuration(directoryOrigin: String? = nil, directoryIsFresh: Bool = false, awaitingDirectory: Bool = false) -> (enabled: Bool, origin: String?, resolution: RelayEndpointPolicy.Resolution?) {
-        guard case .success(let resolution) = RelayEndpointPolicy.resolve(customURL: customURL, directoryOrigin: directoryOrigin, directoryIsFresh: directoryIsFresh) else {
-            return (false, nil, nil)
-        }
-        if awaitingDirectory && resolution.source == .builtInDefault { return (false, nil, resolution) }
-        return (enabled, resolution.origin, resolution)
     }
 }
 

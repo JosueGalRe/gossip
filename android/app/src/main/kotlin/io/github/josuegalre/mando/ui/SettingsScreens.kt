@@ -148,9 +148,10 @@ internal fun SettingsIcon(icon: ImageVector) {
 
 @Composable
 internal fun SettingSwitch(
-    title: String, detail: String, checked: Boolean, onChecked: (Boolean) -> Unit, onConfigure: (() -> Unit)? = null
+    title: String, detail: String, checked: Boolean, onChecked: (Boolean) -> Unit,
+    enabled: Boolean = true, onConfigure: (() -> Unit)? = null
 ) {
-    val action = if (onConfigure == null) Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChecked)
+    val action = if (onConfigure == null) Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChecked)
         else Modifier.clickable(onClick = onConfigure)
     Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainer)
         .then(action).padding(start = 16.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
@@ -162,7 +163,7 @@ internal fun SettingSwitch(
         if (onConfigure != null) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.padding(end = 12.dp))
         }
-        Switch(checked, if (onConfigure != null) onChecked else null,
+        Switch(checked, if (onConfigure != null) onChecked else null, enabled = enabled,
             modifier = if (onConfigure != null) Modifier.semantics { contentDescription = title } else Modifier)
     }
 }
@@ -199,7 +200,7 @@ internal fun AppSettings(control: MandoControl, onOpen: (SettingsPage) -> Unit) 
         SettingsMenuRow("Devices & pairing", "Manage devices or add one", Icons.Default.Devices) { onOpen(SettingsPage.DEVICES) }
         SettingsMenuRow("Sync settings", "Choose what this device shares", Icons.Default.Tune) { onOpen(SettingsPage.FEATURES) }
         SettingsMenuRow("Permissions", "Access and background activity", Icons.Default.Shield) { onOpen(SettingsPage.PERMISSIONS) }
-        SettingsMenuRow("Relay", "Connect across networks", Icons.Default.Dns) { onOpen(SettingsPage.RELAY) }
+        SettingsMenuRow("Relay", "Use your own server", Icons.Default.Dns) { onOpen(SettingsPage.RELAY) }
     }
     SettingsGroup {
         SettingSwitch("Quiet notification", "Hide the sync icon from the status bar", quiet, control::setQuiet)
@@ -284,7 +285,7 @@ fun ColumnScope.FeatureTogglesContent(
     @Composable
     fun FeatureRow(feature: Feature, page: SettingsPage? = null) {
         SettingSwitch(feature.title, feature.detail, feature !in disabled, { settings.setEnabled(feature, it) },
-            if (page != null) ({ onConfigure(page) }) else null)
+            onConfigure = if (page != null) ({ onConfigure(page) }) else null)
     }
     Text("Sharing", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
     SettingsGroup {

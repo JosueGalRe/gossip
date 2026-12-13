@@ -1,6 +1,7 @@
 // Modified for Mando from vmd1/gossip.
 package io.github.josuegalre.mando.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Laptop
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.TabletMac
@@ -107,8 +110,7 @@ internal fun mergedHotspotState(
     ) HotspotState(override.first, if (override.first) underlying?.ssid else null) else underlying
 }
 
-/** One paired device's own settings, in a bottom sheet: a fallback address for reaching it off the local network
- *  (e.g. a Tailscale IP, see `SyncForegroundService.runFallbackDialLoop`), Lock-on-Leave, and forgetting it. */
+/** One paired device's settings, in a bottom sheet. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun DeviceSettingsSheet(
@@ -120,6 +122,7 @@ internal fun DeviceSettingsSheet(
     onDismiss: () -> Unit
 ) {
     var showForgetConfirmation by remember { mutableStateOf(false) }
+    var showAdvanced by rememberSaveable(device.deviceId) { mutableStateOf(false) }
     // Hoisted so dismissing the sheet also saves it, not just the keyboard's Done key.
     var fallbackText by rememberSaveable(device.deviceId) { mutableStateOf(device.fallbackHost.orEmpty()) }
     fun saveFallback() {
@@ -141,8 +144,6 @@ internal fun DeviceSettingsSheet(
                 Text(device.deviceName, style = MaterialTheme.typography.headlineSmallEmphasized)
             }
 
-            FallbackHostField(text = fallbackText, onTextChange = { fallbackText = it }, onCommit = ::saveFallback)
-
             // Per-pair, BLE-driven: lock this specific Mac/tablet when this (phone) device
             // leaves its BLE range (see docs/ble-proximity-protocol.md / schema/message-
             // types.md's lock_on_leave.config). Only meaningful when I'm a phone (only
@@ -153,6 +154,23 @@ internal fun DeviceSettingsSheet(
                     SettingSwitch("Lock when I leave", "Lock this Mac when the phone leaves Bluetooth range.",
                         device.lockOnLeaveEnabled, { onSetLockOnLeave(device.deviceId, it) })
                     LocationSharing(device)
+                }
+            }
+
+            Column {
+                TextButton(
+                    onClick = {
+                        if (showAdvanced) saveFallback()
+                        showAdvanced = !showAdvanced
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Advanced", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Icon(if (showAdvanced) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        if (showAdvanced) "Collapse" else "Expand")
+                }
+                AnimatedVisibility(showAdvanced) {
+                    FallbackHostField(text = fallbackText, onTextChange = { fallbackText = it }, onCommit = ::saveFallback)
                 }
             }
 
@@ -237,11 +255,11 @@ private fun FallbackHostField(
         value = text,
         onValueChange = onTextChange,
         label = { Text("Fallback address") },
-        placeholder = { Text("100.x.x.x") },
+        placeholder = { Text("IP address or hostname") },
         isError = invalid,
         supportingText = {
             Text(if (invalid) "Use an IP or hostname without a port or path."
-                else "Optional IP or hostname, such as a Tailscale address. Saves automatically.")
+                else "Leave blank to use Tailscale automatically. A manual address overrides it for this device.")
         },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),

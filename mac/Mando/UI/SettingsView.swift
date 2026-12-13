@@ -172,16 +172,22 @@ struct DeviceSettingsContentView: View {
     @State private var showForgetConfirmation = false
     @State private var address = ""
     @State private var invalid = false
+    @State private var showAdvanced = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Label(device.deviceName, systemImage: device.deviceType.symbolName).font(.title2.bold())
             LabeledContent("Paired", value: device.addedAt.formatted(date: .abbreviated, time: .omitted))
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Fallback address").font(.headline)
-                TextField("IP address or hostname (e.g. Tailscale)", text: $address)
-                    .onChange(of: address) { invalid = false }
-                if invalid { Text("Enter a valid IP address or hostname.").foregroundStyle(.red) }
+            DisclosureGroup("Advanced", isExpanded: $showAdvanced) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Fallback address").font(.headline)
+                    TextField("IP address or hostname", text: $address)
+                        .onChange(of: address) { invalid = false }
+                    if invalid { Text("Enter a valid IP address or hostname.").foregroundStyle(.red) }
+                    Text("Leave blank to use Tailscale automatically. A manual address overrides it for this device.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(.top, 8)
             }
             Divider()
             HStack {
@@ -192,7 +198,10 @@ struct DeviceSettingsContentView: View {
                     let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
                     if trimmed == (device.fallbackHost ?? "") || trustedDevicesStore.setFallbackHost(deviceId: device.id, fallbackHost: trimmed) {
                         onDone()
-                    } else { invalid = true }
+                    } else {
+                        showAdvanced = true
+                        invalid = true
+                    }
                 }.keyboardShortcut(.defaultAction)
             }
         }

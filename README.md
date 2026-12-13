@@ -1,6 +1,6 @@
 <!-- Modified for Mando from vmd1/gossip. -->
 > [!NOTE]
-> **Mando** is the Mac and Android client in this fork of [vmd1/gossip](https://github.com/vmd1/gossip). [Build Mando](#getting-the-fork) to get the Droppy integration and [other additions](#what-this-fork-adds).
+> **Mando** is the Mac and Android client in this fork of [vmd1/gossip](https://github.com/vmd1/gossip). [Get Mando](#getting-the-fork) for the Droppy integration and [other additions](#what-this-fork-adds).
 
 <div align="center">
 
@@ -15,7 +15,7 @@ Direct on your local network, optionally relayed (end-to-end encrypted) when you
 
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 
-[**Build Mando**](#getting-the-fork) · [Getting started](docs/getting-started.md) · [FAQ](docs/faq.md) · [Roadmap](ROADMAP.md)
+[**Download Mando**](https://github.com/JosueGalRe/mando/releases/latest) · [Getting started](docs/getting-started.md) · [FAQ](docs/faq.md) · [Roadmap](ROADMAP.md)
 
 <a href="site/video/gossip.mp4"><img src="site/video/gossip.gif" alt="Demo: a phone notification appears on the Mac and is answered inline, then the Mac's cursor moves onto the phone and turns on a setting" width="720"></a>
 <br><sub>Watch with sound: <a href="site/video/gossip.mp4">gossip.mp4</a></sub>
@@ -43,7 +43,13 @@ Direct on your local network, optionally relayed (end-to-end encrypted) when you
 
 ### Getting the fork
 
-There are no release builds of the fork yet, so build it from source. The prerequisites and details are in [Building and signing](docs/building-and-signing.md).
+Download the [latest release](https://github.com/JosueGalRe/mando/releases/latest):
+
+- **Mac:** [Mando-Mac.zip](https://github.com/JosueGalRe/mando/releases/latest/download/Mando-Mac.zip) for Apple Silicon and Intel.
+- **Android:** [Mando-arm64-v8a.apk](https://github.com/JosueGalRe/mando/releases/latest/download/Mando-arm64-v8a.apk) for 64-bit ARM devices, or [Mando.apk](https://github.com/JosueGalRe/mando/releases/latest/download/Mando.apk) if you're unsure. Install just one.
+- **Optional:** [Mando for Droppy](https://github.com/JosueGalRe/mando-droplet/releases/latest).
+
+To build from source, see [Building and signing](docs/building-and-signing.md).
 
 ```bash
 cd mac
@@ -110,14 +116,14 @@ Every feature has its own per-device switch in Settings. How this compares with 
 
 **1. Mac**
 
-[Build Mando](#getting-the-fork), move `Mando.app` to `/Applications` and open it.
+Unzip [Mando-Mac.zip](https://github.com/JosueGalRe/mando/releases/latest/download/Mando-Mac.zip), move `Mando.app` to `/Applications` and open it.
 
 </td>
 <td width="33%" valign="top">
 
 **2. Android**
 
-Install `Mando.apk` or `Mando-debug.apk` from your build. Allow "install unknown apps" for the app you opened it with.
+Install [the APK for your device](#getting-the-fork). Allow "install unknown apps" for the app you opened it with.
 
 </td>
 <td width="33%" valign="top">

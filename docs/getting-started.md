@@ -2,7 +2,7 @@
 
 Everything you need to go from nothing to a working Mac ↔ Android setup.
 
-For **Mando**, [build this fork](../README.md#getting-the-fork) on both platforms. Upstream downloads install Gossip.
+Download both apps from the [latest Mando release](https://github.com/JosueGalRe/mando/releases/latest). Upstream downloads install Gossip.
 
 ## Before you start
 
@@ -15,7 +15,8 @@ For **Mando**, [build this fork](../README.md#getting-the-fork) on both platform
 
 ## 1. Install the Mac app
 
-- Quit Gossip before installing. Move `Mando.app` to `/Applications` and open it there to register it for login.
+- Quit Gossip before installing. Unzip `Mando-Mac.zip`, move `Mando.app` to `/Applications` and open it there to register it for login.
+- The Mac app is signed but not notarized. If macOS blocks the first launch, choose **System Settings → Privacy & Security → Open Anyway**.
 - **Upgrading from the previous Mac app:** keep the same signing team. Mando reuses `~/Library/Application Support/Gossip`, the login Keychain items and the Droppy socket. It imports your settings once. Allow Keychain access if prompted and grant macOS permissions to **Mando**.
 - Remove the previous `Gossip.app`, `Gossip Mirroring.app` and `Gossip Messages.app` from Applications and check **System Settings → General → Login Items** for an old Gossip entry. Don't run both Mac apps against the same data.
 - Open **Mando** from Applications, Spotlight or the menu bar. Closing the window leaves sync running. Choose **Quit Mando** in the menu bar to stop it.
@@ -36,7 +37,7 @@ For **Mando**, [build this fork](../README.md#getting-the-fork) on both platform
 
 ## 2. Install the Android app
 
-- for this fork, copy `Mando.apk` or `Mando-debug.apk` from the [Android build](building-and-signing.md#build) to your phone or tablet. `Gossip-Android-universal.apk` from upstream installs Gossip instead.
+- download `Mando-arm64-v8a.apk` for a 64-bit ARM phone or tablet, or the universal `Mando.apk` if you're unsure. Both install the same app.
 - install it
   - Android asks you to allow "install unknown apps" for the app you opened the file with (browser or file manager)
   - it is a side-loaded, self-signed build, not a Play Store app, so Android may warn about it

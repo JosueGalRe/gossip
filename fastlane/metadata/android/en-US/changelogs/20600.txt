@@ -1,0 +1,1 @@
+Control your Mac from the new trackpad and keyboard home screen. Use the sync notification for playback and volume, preview clipboard entries, keep favorites when clearing history, and send files from the share sheet. The smaller ARM64 download has the same features as the universal APK.

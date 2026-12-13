@@ -104,6 +104,15 @@ class NowPlayingSnapshotTest {
 class SelectMostRelevantTest {
 
     @Test
+    fun `uses the media button session when a lyrics mirror comes first and the queue is not loaded`() {
+        val sessions = listOf("lyrics", "music")
+        for (playing in listOf(false, true)) {
+            assertEquals("music", MediaControlBridge.selectMostRelevant(sessions, isMediaKeySession = { it == "music" }) { playing })
+        }
+        assertEquals("music", MediaControlBridge.selectMostRelevant(sessions, isMediaKeySession = { it == "music" }) { it == "lyrics" })
+    }
+
+    @Test
     fun `prefers the first candidate matching the predicate`() {
         val candidates = listOf("idle-1", "playing", "idle-2")
         val chosen = MediaControlBridge.selectMostRelevant(candidates) { it == "playing" }

@@ -4,13 +4,11 @@ import MediaPlayer
 /// The phone's song as this Mac's Now Playing session while the Droppy droplet is connected (this fork).
 ///
 /// Droppy's player follows the system's Now Playing app and lets a droplet that claims that app's bundle fill in the
-/// rest (the queue, shuffle, repeat, the phone's own artwork). Gossip published no session of its own, so any other
-/// player on the Mac, even a paused one, took Droppy's player from the phone. While the phone plays and a droplet is
-/// connected, Gossip is that session: title, artist, artwork, position and rate from the phone, and the system's remote
-/// commands (media keys, Control Center, Droppy's buttons) sent to the phone. Cleared when the song or the droplet goes.
+/// rest (the queue, shuffle, repeat, the phone's own artwork). A paused phone stays controllable in Mando and the
+/// droplet, but must not take the Mac's playback keys from a local player.
 final class PhoneNowPlaying {
     private let media: MediaControlManager
-    private var isActive = false
+    private(set) var isActive = false
     private var artworkData: Data?
     private var artwork: MPMediaItemArtwork?
 
@@ -20,7 +18,7 @@ final class PhoneNowPlaying {
 
     /// Main queue only.
     func update(_ state: NowPlayingState?, enabled: Bool) {
-        guard enabled, let state, !state.title.trimmingCharacters(in: .whitespaces).isEmpty else {
+        guard enabled, let state, state.isPlaying, !state.title.trimmingCharacters(in: .whitespaces).isEmpty else {
             clear()
             return
         }
@@ -38,14 +36,14 @@ final class PhoneNowPlaying {
             MPMediaItemPropertyTitle: state.title,
             MPMediaItemPropertyArtist: state.artist,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: Double(state.positionMs) / 1000,
-            MPNowPlayingInfoPropertyPlaybackRate: state.isPlaying ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: 1.0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
         if state.durationMs > 0 { info[MPMediaItemPropertyPlaybackDuration] = Double(state.durationMs) / 1000 }
         if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
         let center = MPNowPlayingInfoCenter.default()
         center.nowPlayingInfo = info
-        center.playbackState = state.isPlaying ? .playing : .paused
+        center.playbackState = .playing
     }
 
     private func clear() {

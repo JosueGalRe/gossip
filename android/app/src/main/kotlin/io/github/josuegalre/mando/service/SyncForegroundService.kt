@@ -929,10 +929,10 @@ class SyncForegroundService : Service() {
             name == null -> getString(R.string.sync_notification_text)
             else -> status.summary
         }
-        val showKeys = !sharingLocation && control.macControls.value && MacControls.target(status) != null
+        val showKeys = control.macControls.value && MacControls.target(status) != null
         val builder = NotificationCompat.Builder(this, ensureChannel(quiet))
             .setContentTitle(if (showKeys) name else title)
-            .setContentText(if (showKeys) status.connectionSummary(compact = true) else summary)
+            .setContentText(if (showKeys && !sharingLocation) status.connectionSummary(compact = true) else summary)
             .setSmallIcon(R.drawable.ic_tile_mando)
             .setPriority(if (quiet) NotificationCompat.PRIORITY_MIN else NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)

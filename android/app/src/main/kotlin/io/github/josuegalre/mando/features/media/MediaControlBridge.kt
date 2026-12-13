@@ -10,6 +10,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Build
 import android.support.v4.media.session.MediaControllerCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
@@ -139,10 +140,10 @@ class MediaControlBridge(
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     @Volatile private var listening = false
 
-    private var activeController: MediaController? = null
+    @Volatile private var activeController: MediaController? = null
     /** The same session through androidx.media: the framework controller has no shuffle or repeat, the compat one reads
      *  and sets them on Compat and Media3 sessions alike. */
-    private var compatController: MediaControllerCompat? = null
+    @Volatile private var compatController: MediaControllerCompat? = null
     /** The last artwork encoded, so a volume or position change does not compress the same bitmap again. */
     private var encodedArt: Pair<Bitmap, String>? = null
     /** Queue covers already encoded, by media id or icon URI; "" for one that could not be loaded. Main thread only. */
@@ -176,6 +177,9 @@ class MediaControlBridge(
 
     private val sessionsChangedListener =
         MediaSessionManager.OnActiveSessionsChangedListener { controllers -> refreshActiveSessions(controllers) }
+    private val mediaKeyListener = if (Build.VERSION.SDK_INT >= 33) {
+        MediaSessionManager.OnMediaKeyEventSessionChangedListener { _, _ -> if (listening) refreshActiveSessions() }
+    } else null
 
     private val commandHandler = EnvelopeHandler { envelope -> handleCommand(envelope) }
     private val volumeHandler = EnvelopeHandler { envelope -> handleVolume(envelope) }
@@ -213,6 +217,13 @@ class MediaControlBridge(
         try {
             mediaSessionManager.addOnActiveSessionsChangedListener(sessionsChangedListener, listenerComponent)
             listening = true
+            if (Build.VERSION.SDK_INT >= 33 && mediaKeyListener != null) {
+                try {
+                    mediaSessionManager.addOnMediaKeyEventSessionChangedListener(context.mainExecutor, mediaKeyListener)
+                } catch (_: SecurityException) {
+                    Log.w(TAG, "Media button listener unavailable; following active sessions")
+                }
+            }
             refreshActiveSessions()
             return
         } catch (e: SecurityException) {
@@ -231,6 +242,9 @@ class MediaControlBridge(
         messageRouter.unregister(queuePlayHandler)
         runCatching { context.unregisterReceiver(volumeReceiver) }
         runCatching { mediaSessionManager.removeOnActiveSessionsChangedListener(sessionsChangedListener) }
+        if (Build.VERSION.SDK_INT >= 33) {
+            mediaKeyListener?.let { runCatching { mediaSessionManager.removeOnMediaKeyEventSessionChangedListener(it) } }
+        }
         activeController?.unregisterCallback(controllerCallback)
         activeController = null
         compatController?.unregisterCallback(compatCallback)
@@ -248,9 +262,15 @@ class MediaControlBridge(
             emptyList()
         }
 
-        val chosen = selectMostRelevant(sessions, hasQueue = { !it.queue.isNullOrEmpty() }) {
-            it.playbackState?.state == PlaybackState.STATE_PLAYING
-        }
+        val keySession = if (Build.VERSION.SDK_INT >= 33) {
+            try { mediaSessionManager.mediaKeyEventSession } catch (_: SecurityException) { null }
+        } else null
+        val chosen = selectMostRelevant(
+            sessions,
+            hasQueue = { !it.queue.isNullOrEmpty() },
+            isMediaKeySession = { it.sessionToken == keySession },
+            isPlaying = { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+        )
         if (chosen?.sessionToken != activeController?.sessionToken) {
             activeController?.unregisterCallback(controllerCallback)
             compatController?.unregisterCallback(compatCallback)
@@ -426,14 +446,14 @@ class MediaControlBridge(
     }
 
     companion object {
-        /**
-         * Picks the "most relevant" candidate: among the playing ones (or all, when none plays), the first with a queue,
-         * else the first. The queue tells a real player from an app that mirrors its song in a session of its own (a lyrics
-         * overlay such as AutoLyrics sits above Apple Music with the same song and no queue). Generic and
-         * framework-independent so it's unit testable without a real [MediaController].
-         */
-        // shortcut: a mirroring app still wins over a player that publishes no queue either; rank by richer metadata if that shows up.
-        fun <T> selectMostRelevant(candidates: List<T>, hasQueue: (T) -> Boolean = { false }, isPlaying: (T) -> Boolean): T? {
+        /** Lyrics overlays can rank ahead of the player, even before its queue loads. Follow Android's media buttons. */
+        fun <T> selectMostRelevant(
+            candidates: List<T>,
+            hasQueue: (T) -> Boolean = { false },
+            isMediaKeySession: (T) -> Boolean = { false },
+            isPlaying: (T) -> Boolean
+        ): T? {
+            candidates.firstOrNull(isMediaKeySession)?.let { return it }
             val pool = candidates.filter(isPlaying).ifEmpty { candidates }
             return pool.firstOrNull(hasQueue) ?: pool.firstOrNull()
         }

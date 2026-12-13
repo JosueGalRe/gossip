@@ -3,6 +3,21 @@ import XCTest
 @testable import Mando
 
 final class MediaControlManagerTests: XCTestCase {
+    @MainActor
+    func testReconnectingAPausedPhoneDoesNotClaimMacPlayback() {
+        let session = PhoneNowPlaying(media: MediaControlManager(transportManager: TransportManager()))
+        defer { session.update(nil, enabled: false) }
+        var song = NowPlayingState(title: "Song", artist: "Artist", artworkData: nil, isPlaying: false,
+                                   positionMs: 1200, durationMs: 9000, packageName: "player")
+        session.update(song, enabled: true)
+        XCTAssertFalse(session.isActive)
+        song.isPlaying = true
+        session.update(song, enabled: true)
+        XCTAssertTrue(session.isActive)
+        song.isPlaying = false
+        session.update(song, enabled: true)
+        XCTAssertFalse(session.isActive)
+    }
 
     func testParseNowPlayingDecodesFullPayload() throws {
         let artBytes = Data("cover-art-bytes".utf8)

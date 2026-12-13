@@ -64,19 +64,20 @@ class MandoControl private constructor(private val context: Context) {
     val phoneFiles: StateFlow<Boolean> = _phoneFiles
 
     // Only a visible phone UI can start a location session. Never restore one after a restart.
-    val locationMac = MutableStateFlow<String?>(null)
+    data class LocationShare(val mac: String, val precise: Boolean)
+    val locationShare = MutableStateFlow<LocationShare?>(null)
 
     init {
         val trusted = io.github.josuegalre.mando.crypto.TrustedDevicesStore.getInstance(context)
         trusted.addChangeListener {
-            locationMac.value?.let { if (!trusted.isTrusted(it)) locationMac.compareAndSet(it, null) }
+            locationShare.value?.let { if (!trusted.isTrusted(it.mac)) locationShare.compareAndSet(it, null) }
         }
     }
 
     val isPaused: Boolean get() = _status.value.paused
 
     fun pause() {
-        locationMac.value = null
+        locationShare.value = null
         prefs.edit().putBoolean(KEY_PAUSED, true).apply()
         publish(MandoStatus(paused = true))
         context.stopService(Intent(context, SyncForegroundService::class.java))

@@ -1,10 +1,14 @@
 // Modified for Mando from vmd1/gossip.
 package io.github.josuegalre.mando.ui
 
+import android.Manifest.permission.ACCESS_COARSE_LOCATION
+import android.Manifest.permission.ACCESS_FINE_LOCATION
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,18 +27,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.josuegalre.mando.features.settings.Feature
 import io.github.josuegalre.mando.features.settings.FeatureSettings
+import io.github.josuegalre.mando.service.MandoControl
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -202,36 +207,68 @@ internal fun DeviceSettingsSheet(
 @Composable
 private fun LocationSharing(device: TrustedDevice) {
     val context = LocalContext.current
-    val control = io.github.josuegalre.mando.service.MandoControl.getInstance(context)
-    val target by control.locationMac.collectAsState()
+    val control = MandoControl.getInstance(context)
+    val share by control.locationShare.collectAsState()
     val status by control.status.collectAsState()
     val disabled by FeatureSettings.getInstance(context).disabled.collectAsState()
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted && !control.isPaused && Feature.FIND_DEVICE !in disabled) control.locationMac.compareAndSet(null, device.deviceId)
-    }
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.small)
-        .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 16.dp)) {
-            Text("Share last location", style = MaterialTheme.typography.titleMedium)
-            Text(
-                when {
-                    status.paused -> "Resume sync to share your location."
-                    Feature.FIND_DEVICE in disabled -> "Turn on Find device to share your location."
-                    target != null && target != device.deviceId -> "Turn off sharing with the other Mac first."
-                    else -> "Updates this Mac while sync runs, even with the screen off. Only the latest approximate location is saved there."
-                },
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+    val sharing = share?.mac == device.deviceId
+    val permissions = arrayOf(ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION)
+    fun granted(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+    var denied by rememberSaveable(device.deviceId) { mutableStateOf(false) }
+    fun startSharing() {
+        if (granted(ACCESS_COARSE_LOCATION) && !control.isPaused && Feature.FIND_DEVICE !in disabled) {
+            control.locationShare.compareAndSet(null, MandoControl.LocationShare(device.deviceId, granted(ACCESS_FINE_LOCATION)))
         }
-        Switch(
-            modifier = Modifier.semantics { contentDescription = "Share last location with ${device.deviceName}" },
-            checked = target == device.deviceId,
-            enabled = !status.paused && Feature.FIND_DEVICE !in disabled && (target == null || target == device.deviceId),
-            onCheckedChange = { enabled ->
-                if (enabled) permission.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION)
-                else control.locationMac.value = null
+    }
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        denied = !granted(ACCESS_COARSE_LOCATION)
+        startSharing()
+    }
+    fun refreshAccuracy() {
+        if (granted(ACCESS_FINE_LOCATION) || (!sharing && granted(ACCESS_COARSE_LOCATION))) denied = false
+        val current = control.locationShare.value ?: return
+        if (current.mac == device.deviceId) {
+            val updated = if (granted(ACCESS_COARSE_LOCATION)) current.copy(precise = granted(ACCESS_FINE_LOCATION)) else null
+            control.locationShare.compareAndSet(current, updated)
+        }
+    }
+    val upgrade = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        denied = !granted(ACCESS_FINE_LOCATION)
+        refreshAccuracy()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refreshAccuracy() }
+    fun openPermissions() {
+        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
+    }
+    val unavailable = when {
+        status.paused -> "Resume sync to share your location."
+        Feature.FIND_DEVICE in disabled -> "Turn on Find my device to share your location."
+        share != null && !sharing -> "Turn off sharing with the other Mac first."
+        else -> null
+    }
+    SettingSwitch(
+        "Share last location",
+        unavailable ?: when {
+            sharing && share?.precise == true -> "Precise location is on. Only this Mac saves the latest reading."
+            sharing -> "Approximate location can be off by several kilometers."
+            denied && !granted(ACCESS_COARSE_LOCATION) -> "Allow location in Android settings, then turn on sharing."
+            else -> "Only this Mac saves your latest location, even with the screen off. Pausing sync stops sharing."
+        },
+        checked = sharing,
+        enabled = unavailable == null,
+        onChecked = { enabled ->
+            when {
+                !enabled -> control.locationShare.compareAndSet(share, null)
+                granted(ACCESS_COARSE_LOCATION) -> startSharing()
+                denied -> openPermissions()
+                else -> request.launch(permissions)
             }
-        )
+        }
+    )
+    AnimatedVisibility(sharing && share?.precise == false) {
+        SettingsMenuRow("Use precise location", if (denied) "Android settings → Permissions → Location" else "Request a new GPS reading") {
+            if (denied) openPermissions() else upgrade.launch(permissions)
+        }
     }
 }
 

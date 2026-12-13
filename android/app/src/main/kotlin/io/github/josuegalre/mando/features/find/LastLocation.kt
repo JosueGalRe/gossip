@@ -4,10 +4,15 @@ import android.annotation.SuppressLint
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Looper
+import androidx.core.location.LocationManagerCompat
 import io.github.josuegalre.mando.protocol.Envelope
 import io.github.josuegalre.mando.transport.TransportManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -26,26 +31,40 @@ internal fun locationEnvelope(self: String, mac: String, latitude: Double, longi
     })
 }
 
+// GPS and network can answer in either order at startup. Prefer accuracy during that first burst.
+internal fun shouldUpdateLocation(time: Long, accuracy: Float, previousTime: Long, previousAccuracy: Float) =
+    time > previousTime && accuracy > 0 && accuracy <= 100_000 &&
+        (time - previousTime >= 60_000 || accuracy <= previousAccuracy)
+
 /** A single in-memory fix. Reconnect sends the newest fix, never a trail or a mesh-wide state slot. */
-@SuppressLint("MissingPermission") // The foreground service checks coarse permission before entering this scope.
+@SuppressLint("MissingPermission") // The foreground service checks the selected permission before starting and sending.
 internal suspend fun shareLastLocation(
-    manager: LocationManager, transport: TransportManager, mac: String, stillAllowed: () -> Boolean
+    manager: LocationManager, transport: TransportManager, mac: String, precise: Boolean, stillAllowed: () -> Boolean
 ) {
     val latest = MutableStateFlow<Location?>(null)
     val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
-            if (location.hasAccuracy() && location.time > (latest.value?.time ?: 0)) latest.value = location
+            val previous = latest.value
+            if (location.hasAccuracy() && shouldUpdateLocation(location.time, location.accuracy,
+                    previous?.time ?: 0, previous?.accuracy ?: Float.MAX_VALUE)) latest.value = location
         }
         override fun onProviderEnabled(provider: String) = Unit
         override fun onProviderDisabled(provider: String) = Unit
         @Deprecated("For Android 10")
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
     }
-    val provider = LocationManager.NETWORK_PROVIDER
-    require(manager.isProviderEnabled(provider))
-    manager.getLastKnownLocation(provider)?.let(listener::onLocationChanged)
+    val gps = precise && manager.isProviderEnabled(LocationManager.GPS_PROVIDER)
+    val provider = when {
+        Build.VERSION.SDK_INT >= 31 && manager.isProviderEnabled(LocationManager.FUSED_PROVIDER) -> LocationManager.FUSED_PROVIDER
+        manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+        gps -> LocationManager.PASSIVE_PROVIDER
+        else -> error("Location is unavailable")
+    }
+    val cancellation = CancellationSignal()
     try {
         manager.requestLocationUpdates(provider, 15 * 60_000L, 100f, listener, Looper.getMainLooper())
+        LocationManagerCompat.getCurrentLocation(manager, if (gps) LocationManager.GPS_PROVIDER else provider,
+            cancellation, Dispatchers.Main.asExecutor()) { fix -> fix?.let(listener::onLocationChanged) }
         val reachable = combine(transport.connectedDeviceIds, transport.relayedDeviceIds) { direct, relay ->
             mac in direct || mac in relay
         }.distinctUntilChanged()
@@ -56,6 +75,7 @@ internal suspend fun shareLastLocation(
             runCatching { transport.send(envelope) }
         }
     } finally {
+        cancellation.cancel()
         manager.removeUpdates(listener)
     }
 }

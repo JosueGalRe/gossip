@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LastLocationTest {
+    @Test fun aLateNetworkReadingDoesNotImmediatelyReplaceTheGpsFix() {
+        assertTrue(shouldUpdateLocation(2_000, 6f, 1_000, 2_000f))
+        assertFalse(shouldUpdateLocation(3_000, 2_000f, 2_000, 6f))
+        assertFalse(shouldUpdateLocation(1_000, 3f, 2_000, 6f))
+        assertTrue(shouldUpdateLocation(902_000, 30f, 2_000, 6f))
+    }
+
     @Test fun aFixOnlyGoesToTheSelectedMac() {
         val fix = locationEnvelope("phone", "mac", 13.7, -89.2, 1200f, 5000)!!
         assertEquals("mac", fix.recipientId)

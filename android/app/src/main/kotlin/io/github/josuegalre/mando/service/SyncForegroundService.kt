@@ -334,23 +334,26 @@ class SyncForegroundService : Service() {
         if (deviceType == DeviceType.ANDROID_PHONE) {
             val control = MandoControl.getInstance(this)
             serviceScope.launch {
-                featureSettings.disabled.collect { if (Feature.FIND_DEVICE in it) control.locationMac.value = null }
+                featureSettings.disabled.collect { if (Feature.FIND_DEVICE in it) control.locationShare.value = null }
             }
             serviceScope.launch {
-                control.locationMac.collectLatest { mac ->
-                    if (mac == null) return@collectLatest
-                    fun allowed() = control.locationMac.value == mac && !control.isPaused &&
-                        featureSettings.isEnabled(Feature.FIND_DEVICE) && trustedDevices.getDevice(mac)?.deviceType == DeviceType.MAC &&
-                        checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                control.locationShare.collectLatest { share ->
+                    if (share == null) return@collectLatest
+                    val permission = if (share.precise) android.Manifest.permission.ACCESS_FINE_LOCATION
+                        else android.Manifest.permission.ACCESS_COARSE_LOCATION
+                    fun allowed() = control.locationShare.value == share && !control.isPaused &&
+                        featureSettings.isEnabled(Feature.FIND_DEVICE) && trustedDevices.getDevice(share.mac)?.deviceType == DeviceType.MAC &&
+                        checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
                     try {
                         require(allowed() && started)
                         sharingLocation = true
                         enterForeground()
-                        shareLastLocation(getSystemService(android.location.LocationManager::class.java)!!, transportManager, mac, ::allowed)
+                        shareLastLocation(getSystemService(android.location.LocationManager::class.java)!!,
+                            transportManager, share.mac, share.precise, ::allowed)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        control.locationMac.value = null
+                        control.locationShare.compareAndSet(share, null)
                         android.widget.Toast.makeText(this@SyncForegroundService, "Check Location, Find my device and sync.", android.widget.Toast.LENGTH_LONG).show()
                     } finally {
                         sharingLocation = false
@@ -813,7 +816,7 @@ class SyncForegroundService : Service() {
 
     override fun onDestroy() {
         started = false
-        MandoControl.getInstance(this).locationMac.value = null
+        MandoControl.getInstance(this).locationShare.value = null
         smsObserver?.let { runCatching { contentResolver.unregisterContentObserver(it) } }
         mediaControlBridge.stop()
         dndSyncManager.stop()

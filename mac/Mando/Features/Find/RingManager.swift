@@ -1,3 +1,4 @@
+// Modified for Mando from vmd1/gossip.
 import Foundation
 import AppKit
 import SwiftUI
@@ -71,7 +72,7 @@ final class RingManager: ObservableObject {
     func handle(_ envelope: Envelope) {
         guard let json = try? JSONEncoder().encode(envelope.payload),
               let effects = try? logic.onRing(sender: envelope.senderId, payloadJson: String(decoding: json, as: UTF8.self), nowMs: now()) else { return }
-        carryOut(effects)
+        carryOut(effects, sender: envelope.senderId)
     }
 
     /// Silences the ring (also wired to the alert window's Stop button). No-op when not ringing.
@@ -94,12 +95,12 @@ final class RingManager: ObservableObject {
         carryOut(effects)
     }
 
-    private func carryOut(_ effects: [GossipCoreKit.RingEffect]) {
+    private func carryOut(_ effects: [GossipCoreKit.RingEffect], sender: String? = nil) {
         for effect in effects {
             switch effect {
             case .startRinger: ringer.start()
             case .stopRinger: ringer.stop()
-            case .showAlert: if showsAlert { showAlert() }
+            case .showAlert: if showsAlert, let sender { showAlert(from: sender) }
             case .closeAlert: alertWindow?.close(); alertWindow = nil
             case .send(let message): send(message)
             case .peersChanged: break
@@ -116,21 +117,56 @@ final class RingManager: ObservableObject {
         if let sendOverride { sendOverride(envelope) } else { try? transportManager?.send(envelope: envelope) }
     }
 
-    private func showAlert() {
-        let view = VStack(spacing: 12) {
-            Image(systemName: "bell.and.waves.left.and.right.fill").font(.system(size: 32))
-            Text("Mando is ringing this Mac").font(.headline)
-            Text("A paired device asked this Mac to ring.").foregroundStyle(.secondary)
-            Button("Stop") { [weak self] in self?.stopRinging() }.keyboardShortcut(.defaultAction)
-        }.padding(24).frame(width: 300)
-        let window = NSPanel(contentViewController: NSHostingController(rootView: view))
-        window.styleMask = [.titled, .utilityWindow]
-        window.title = "Find my device"
+    private func showAlert(from sender: String) {
+        let name = TrustedDevicesStore.shared.device(for: sender)?.deviceName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let view = RingAlert(deviceName: name) { [weak self] in self?.stopRinging() }
+        let controller = NSHostingController(rootView: view)
+        controller.safeAreaRegions = []
+        let window = NSPanel(contentViewController: controller)
+        window.styleMask = [.titled, .fullSizeContentView]
+        window.title = "Mando — Find my device"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.setContentSize(controller.view.fittingSize)
+        window.isMovableByWindowBackground = true
+        window.hidesOnDeactivate = false
         window.level = .floating
         window.center()
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         alertWindow = window
+    }
+}
+
+private struct RingAlert: View {
+    let deviceName: String
+    let stop: () -> Void
+
+    var body: some View {
+        VStack(spacing: 16) {
+            HStack(spacing: 12) {
+                Image(systemName: "bell.and.waves.left.and.right.fill")
+                    .font(.title).foregroundStyle(.tint)
+                    .frame(width: 48, height: 48)
+                    .background(.tint.opacity(0.12), in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("This Mac is ringing").font(.title3.bold())
+                    Text(deviceName.isEmpty ? "From a paired device" : "From \(deviceName)")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .lineLimit(2).truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button(action: stop) {
+                Label("Stop Ringing", systemImage: "stop.fill").frame(maxWidth: .infinity)
+            }
+            .controlSize(.large).buttonStyle(.borderedProminent)
+            .keyboardShortcut(.defaultAction)
+        }
+        .padding(24).frame(width: 328)
+        .background(.regularMaterial)
+        .onExitCommand(perform: stop)
     }
 }
 

@@ -1,3 +1,4 @@
+// Modified for Mando from vmd1/gossip.
 import Foundation
 import AppKit
 import CoreGraphics
@@ -160,7 +161,7 @@ final class SystemPhoneInputInjector: PhoneInputInjector {
 
     func perform(_ action: PhoneInputAction) {
         // Locking posts no event, so it needs no Accessibility.
-        if action == .lock { return LockOnLeaveManager.lockScreen() }
+        if action == .lock { return LockOnLeaveManager.lockScreen(source: .phone) }
         guard AXIsProcessTrusted() else { return }
         switch action {
         case .move(let dx, let dy):

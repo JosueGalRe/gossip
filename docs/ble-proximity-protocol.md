@@ -97,11 +97,10 @@ Per-`deviceId` state, reset whenever it stops being observed:
   at all regardless of strength, which meant a device sitting right at the boundary — still audible,
   just weak — could advertise forever without ever being declared "gone," since something was always
   arriving even as the signal degraded. Weak-but-present and fully-absent now count the same way.
+- **Lock on leave (Mac)**: wait **15 seconds** from the last qualifying advertisement before
+  locking. A stationary phone can miss the 6-second window repeatedly. The nearby indicator
+  and hotspot still expire after 6 seconds; the phone's manual lock command is immediate.
 
-This number moved twice during live testing: an initial conservative 15s was tightened to 3s for
-latency, but 3s turned out to be short enough that a real, transient signal gap (not an actual
-departure) tripped it as a false positive on real hardware — confirmed live: the Mac locked itself
-within ~15 seconds of a fresh app launch while the phone hadn't moved. 6s is the current balance.
 At the advertise interval the phone uses (`ADVERTISE_MODE_BALANCED`, roughly one advertisement every
 ~250ms, scanned with `allowDuplicates: true`), 6 seconds of total silence is still on the order of 24
 consecutive missed advertisements, not a hair-trigger. It was `ADVERTISE_MODE_LOW_LATENCY` (~100ms, ~60
@@ -120,8 +119,9 @@ once tested against real walking-away-with-the-phone behavior over longer, non-b
 It only ever answers "is trusted device X currently within confirmed BLE range." It carries no message
 traffic of its own. Features built on it decide what "in range" / "left range" *means*:
 
-- Lock-on-leave sends its lock command over the existing Wi-Fi mesh `Envelope` transport (see
-  `schema/message-types.md`), because both devices are expected to share a network for that use case.
+- Lock-on-leave on Mac uses the phone's `lock_on_leave.config` to decide whether to lock
+  locally. In the macOS unified log, subsystem `io.github.josuegalre.mando`, category `lock`
+  distinguishes a `bluetooth` departure from a `phone` command.
 - Instant Hotspot's `hotspot.toggle_request`/`hotspot.status` exchange cannot make that assumption (the
   whole point is reaching a phone with no shared Wi-Fi) and travels over a separate BLE GATT channel —
   documented separately once that channel is built.

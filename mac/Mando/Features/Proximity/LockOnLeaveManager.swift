@@ -1,6 +1,8 @@
+// Modified for Mando from vmd1/gossip.
 import Foundation
 import Combine
 import GossipCoreKit
+import os
 
 /// Implements the Android-facing half of the `lock_on_leave.config` state slot (see
 /// `schema/message-types.md`) and the actual lock trigger. No message is needed for the
@@ -31,7 +33,7 @@ final class LockOnLeaveManager {
         self.transportManager = transportManager
         self.trustedDevicesStore = trustedDevicesStore
         self.bleProximityMonitor = bleProximityMonitor
-        self.logic = GossipCoreKit.LockOnLeave(initiallyNearby: Array(bleProximityMonitor.nearbyDeviceIds))
+        self.logic = GossipCoreKit.LockOnLeave(initiallyNearby: Array(bleProximityMonitor.nearbyForLock))
         let me = IdentityKeyStore.shared.deviceId
 
         // A phone arms lock-on-leave for the computers it lists in its `lock_on_leave.config` slot (cleared, or the phone
@@ -42,7 +44,7 @@ final class LockOnLeaveManager {
             self?.trustedDevicesStore.setLockOnLeaveEnabled(deviceId: change.deviceId, enabled: armed)
         }
 
-        cancellable = bleProximityMonitor.$nearbyDeviceIds.sink { [weak self] newValue in
+        cancellable = bleProximityMonitor.$nearbyForLock.sink { [weak self] newValue in
             self?.handleNearbyDeviceIdsChanged(newValue)
         }
     }
@@ -52,9 +54,11 @@ final class LockOnLeaveManager {
         let armed = trustedDevicesStore.allDevices().filter { $0.lockOnLeaveEnabled }.map(\.deviceId)
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         if logic.nearbyChanged(nearby: Array(newValue), nowMs: nowMs, featureEnabled: featureSettings.isEnabled(.lockOnLeave), armed: armed) {
-            Self.lockScreen()
+            Self.lockScreen(source: .bluetooth)
         }
     }
+
+    enum LockSource: String { case bluetooth, phone }
 
     /// Locks the screen via `SACLockScreenImmediate`, the private WindowServer-session
     /// function the now-removed `CGSession -suspend` CLI tool (what this project's handoff
@@ -68,7 +72,7 @@ final class LockOnLeaveManager {
     /// workaround — left that permission stuck unable to even register in System Settings.
     /// A private API is an acceptable tradeoff here since this project isn't distributed
     /// through the App Store (no review gate to fail); revisit if that ever changes.
-    static func lockScreen() {
+    static func lockScreen(source: LockSource) {
         typealias LockFunction = @convention(c) () -> Void
         guard let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/A/login", RTLD_NOW) else {
             gossipError("Gossip: " + "lockScreen: dlopen login.framework failed: \(dlerror().map { String(cString: $0) } ?? "unknown")")
@@ -79,6 +83,8 @@ final class LockOnLeaveManager {
             gossipError("Gossip: " + "lockScreen: dlsym SACLockScreenImmediate failed")
             return
         }
+        Logger(subsystem: "io.github.josuegalre.mando", category: "lock")
+            .notice("Requesting screen lock: \(source.rawValue, privacy: .public)")
         unsafeBitCast(sym, to: LockFunction.self)()
     }
 }

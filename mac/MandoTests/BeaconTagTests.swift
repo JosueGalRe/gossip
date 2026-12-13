@@ -1,8 +1,42 @@
 // Modified for Mando from vmd1/gossip.
 import XCTest
+import GossipCoreKit
 @testable import Mando
 
 final class BeaconTagTests: XCTestCase {
+    func testLockSurvivesShortBeaconGapsButFiresOnceOnDeparture() {
+        let ble = BLEProximityMonitor(trustedDevicesStore: .shared)
+        let lock = GossipCoreKit.LockOnLeave(initiallyNearby: [])
+        let start = Date()
+        var requests = 0
+        var nowMs: Int64 = 0
+        let subscription = ble.$nearbyForLock.sink { nearby in
+            if lock.nearbyChanged(nearby: Array(nearby), nowMs: nowMs, featureEnabled: true, armed: ["phone"]) {
+                requests += 1
+            }
+        }
+        defer { subscription.cancel() }
+        for offset in [0, 46] {
+            nowMs = Int64(offset * 1000)
+            let now = start.addingTimeInterval(Double(offset))
+            ble.recordDetection(deviceId: "phone", rssi: -55, at: now)
+            ble.recordDetection(deviceId: "phone", rssi: -60, at: now)
+            ble.checkForStaleDevices(at: now.addingTimeInterval(7))
+            XCTAssertTrue(ble.nearbyDeviceIds.isEmpty)
+            XCTAssertEqual(requests, 0)
+            ble.recordDetection(deviceId: "phone", rssi: -60, at: now.addingTimeInterval(9))
+            ble.recordDetection(deviceId: "phone", rssi: -60, at: now.addingTimeInterval(10))
+            ble.checkForStaleDevices(at: now.addingTimeInterval(16))
+            XCTAssertEqual(requests, 0)
+        }
+        nowMs = 72_000
+        ble.recordDetection(deviceId: "phone", rssi: -90, at: start.addingTimeInterval(70))
+        ble.checkForStaleDevices(at: start.addingTimeInterval(72))
+        nowMs = 110_000
+        ble.checkForStaleDevices(at: start.addingTimeInterval(110))
+        XCTAssertEqual(requests, 1)
+    }
+
     private func data(hex: String) -> Data {
         Data(stride(from: 0, to: hex.count, by: 2).map { i in
             UInt8(hex[hex.index(hex.startIndex, offsetBy: i)..<hex.index(hex.startIndex, offsetBy: i + 2)], radix: 16)!

@@ -1,3 +1,4 @@
+// Modified for Mando from vmd1/gossip.
 import Foundation
 import CoreBluetooth
 import CryptoKit
@@ -13,23 +14,21 @@ import Combine
 /// before a device is reported nearby, and `Self.lossTimeout` seconds of silence before
 /// it's reported as having left — a single strong or weak reading never flips
 /// `nearbyDeviceIds` on its own. See the protocol doc for why: Wi-Fi connection drops
-/// are common and unrelated to physical distance, so this primitive exists specifically
-/// to *not* share that noisiness. Started at 3s, but confirmed live that a transient
-/// signal gap of a few seconds — not an actual departure — can happen on real hardware
-/// and falsely trip a 3s window; 6s is the current tradeoff between latency and that
-/// false-positive risk. At the phone's ~250ms advertise interval this is still ~24
-/// consecutive missed advertisements before firing, not a hair-trigger.
+/// are common and unrelated to physical distance. Locking needs a longer absence
+/// than hiding a nearby indicator or dropping a stale hotspot.
 final class BLEProximityMonitor: NSObject, ObservableObject, CBCentralManagerDelegate {
     static let manufacturerId: UInt16 = 0xFFFF
     static let magic: [UInt8] = [0x43, 0x6E] // ASCII "Cn"
     static let rssiThreshold = -75
     static let confirmHitCount = 2
     static let lossTimeout: TimeInterval = 6
+    static let lockTimeout: TimeInterval = 15
     static let capabilityHotspotAvailable: UInt8 = 0x01
     static let capabilityHotspotOn: UInt8 = 0x02
 
     /// Trusted device IDs currently confirmed nearby over BLE.
     @Published private(set) var nearbyDeviceIds: Set<String> = []
+    @Published private(set) var nearbyForLock: Set<String> = []
 
     /// Last-observed "hotspot available" capability bit (advertisement byte 12 — see
     /// `docs/ble-proximity-protocol.md`) per scanned `deviceId`. Not proximity-debounced
@@ -87,6 +86,7 @@ final class BLEProximityMonitor: NSObject, ObservableObject, CBCentralManagerDel
     init(trustedDevicesStore: TrustedDevicesStore) {
         self.trustedDevicesStore = trustedDevicesStore
         super.init()
+        guard !ProductionBlobStore.isRunningUnderTest else { return }
         rebuildFingerprintMap(devices: trustedDevicesStore.devices)
         storeSubscription = trustedDevicesStore.$devices.sink { [weak self] devices in
             self?.rebuildFingerprintMap(devices: devices)
@@ -163,7 +163,7 @@ final class BLEProximityMonitor: NSObject, ObservableObject, CBCentralManagerDel
         recordDetection(deviceId: deviceId, rssi: RSSI.intValue)
     }
 
-    private func recordDetection(deviceId: String, rssi: Int) {
+    func recordDetection(deviceId: String, rssi: Int, at now: Date = Date()) {
         var state = states[deviceId] ?? ProximityState()
         // `lastSeenAt` only advances on readings that clear the RSSI floor — confirmed
         // live this needs to be RSSI-gated, not "any advertisement at all": a device
@@ -172,7 +172,7 @@ final class BLEProximityMonitor: NSObject, ObservableObject, CBCentralManagerDel
         // how weak the signal got, since something was still arriving. Weak/absent signal
         // both need to count the same way toward "leaving."
         if rssi >= Self.rssiThreshold {
-            state.lastSeenAt = Date()
+            state.lastSeenAt = now
             state.consecutiveStrongHits += 1
         } else {
             state.consecutiveStrongHits = 0
@@ -181,15 +181,16 @@ final class BLEProximityMonitor: NSObject, ObservableObject, CBCentralManagerDel
         if !state.isInRange && state.consecutiveStrongHits >= Self.confirmHitCount {
             state.isInRange = true
             nearbyDeviceIds.insert(deviceId)
+            if !nearbyForLock.contains(deviceId) { nearbyForLock.insert(deviceId) }
         }
         states[deviceId] = state
     }
 
-    private func checkForStaleDevices() {
-        let now = Date()
-        for (deviceId, state) in states where state.isInRange {
+    func checkForStaleDevices(at now: Date = Date()) {
+        for (deviceId, state) in states where nearbyForLock.contains(deviceId) {
             let elapsed = now.timeIntervalSince(state.lastSeenAt)
-            guard elapsed > Self.lossTimeout else { continue }
+            if elapsed > Self.lockTimeout { nearbyForLock.remove(deviceId) }
+            guard state.isInRange, elapsed > Self.lossTimeout else { continue }
             states[deviceId]?.isInRange = false
             states[deviceId]?.consecutiveStrongHits = 0
             nearbyDeviceIds.remove(deviceId)

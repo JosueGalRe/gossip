@@ -39,8 +39,9 @@ cd android
 ```
 
   - Both variants use `io.github.josuegalre.mando` as the application ID and namespace. Launch with `adb shell am start -n io.github.josuegalre.mando/.ui.MainActivity`.
-  - Gradle builds the protocol engine (`desktop/scripts/build-android.sh`, all four ABIs) on the first build and when `desktop/scripts/uniffi-android.toml` is newer than the generated Kotlin bindings. Use `-PrebuildCore` after changing the Rust core.
-  - for quick local builds set `GOSSIP_CORE_ABIS=arm64-v8a` to build just the ABI your device needs
+  - Gradle builds the protocol engine (`desktop/scripts/build-android.sh`) when a requested ABI is missing or `desktop/scripts/uniffi-android.toml` is newer than the generated Kotlin bindings. Use `-PrebuildCore` after changing the Rust core.
+  - By default the APK includes all four ABIs. For a smaller ARM64-only APK, run `GOSSIP_CORE_ABIS=arm64-v8a ./gradlew assembleRelease`.
+  - Release builds use R8. Keep `app/build/outputs/mapping/release/mapping.txt` with each build to decode its stack traces. Test pairing on the signed APK: debug tests don't exercise JNA under R8.
 
 ## Test
 

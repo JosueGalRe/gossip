@@ -35,6 +35,8 @@ val gossipSigning: Map<String, String>? = run {
 // already there; `-PrebuildCore` forces it, and GOSSIP_CORE_ABIS=arm64-v8a limits it to the ABIs you need locally.
 val gossipDesktopDir: File = rootProject.file("../desktop")
 val gossipCoreOutput: File = File(gossipDesktopDir, "target/android")
+val gossipCoreAbis = System.getenv("GOSSIP_CORE_ABIS").orEmpty()
+    .ifBlank { "arm64-v8a,armeabi-v7a,x86_64,x86" }.split(',').map { it.trim() }
 val rustPath: String = listOf("${System.getProperty("user.home")}/.cargo/bin", "/opt/homebrew/opt/rustup/bin", System.getenv("PATH") ?: "")
     .joinToString(File.pathSeparator)
 
@@ -42,9 +44,10 @@ val buildGossipCore by tasks.registering(Exec::class) {
     description = "Builds libgossip_ffi.so (all ABIs) and the generated Kotlin bindings from desktop/core."
     workingDir = gossipDesktopDir
     environment("PATH", rustPath)
-    commandLine("sh", "scripts/build-android.sh")
+    commandLine("sh", "scripts/build-android.sh", "--abis", gossipCoreAbis.joinToString(","))
     onlyIf {
         project.hasProperty("rebuildCore") ||
+            gossipCoreAbis.any { !File(gossipCoreOutput, "jniLibs/$it/libgossip_ffi.so").isFile } ||
             File(gossipDesktopDir, "scripts/uniffi-android.toml").lastModified() >
             File(gossipCoreOutput, "kotlin/uniffi/gossip_ffi/gossip_ffi.kt").lastModified()
     }
@@ -79,6 +82,8 @@ android {
         applicationId = "io.github.josuegalre.mando"
         minSdk = 29
         targetSdk = 34
+        // Don't package JNA and CameraX for ABIs without the Rust engine.
+        ndk.abiFilters += gossipCoreAbis
         // Both come from the repo-root VERSION file (MAJOR.MINOR), so every release has a higher versionCode
         // (F-Droid and Android updates need one): 2.3 is 20300. A local build of the same version reinstalls over a
         // release APK; one of an older version needs an uninstall first.
@@ -102,7 +107,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             gossipSigning?.let { signingConfig = signingConfigs.getByName("project") }
         }
@@ -144,6 +150,8 @@ android {
             excludes += "META-INF/*.SF"
             excludes += "META-INF/*.DSA"
             excludes += "META-INF/*.RSA"
+            // We use X25519 and Ed25519, not Picnic. R8 removes its code but leaves the lookup tables.
+            excludes += "org/bouncycastle/pqc/crypto/picnic/lowmc*.bin.properties"
             // OSGi metadata that two multi-release jars both carry since CameraX 1.5; unused on Android.
             excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
         }

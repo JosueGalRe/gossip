@@ -36,10 +36,22 @@ object NotificationRichContent {
         val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)
         if (style == null && notification.category != Notification.CATEGORY_MESSAGE) return null
         val extras = notification.extras
+        // AndroidX can restore only the display name from a framework notification.
+        val user = extras.getParcelable<android.app.Person>(Notification.EXTRA_MESSAGING_PERSON)
+        val userKey = (user?.key ?: style?.user?.key)?.takeIf { it.isNotBlank() }
+        val userUri = (user?.uri ?: style?.user?.uri)?.takeIf { it.isNotBlank() }
+        val userName = (user?.name ?: style?.user?.name)?.toString()?.takeIf { it.isNotBlank() }
         val messages = style?.messages.orEmpty().takeLast(20).mapNotNull { message ->
             val text = message.text?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             if (OneTimeCode.detect("", text) != null) return@mapNotNull null
-            NotificationMessage(message.timestamp, message.person?.name?.toString()?.take(128), text.take(2000), message.person == null)
+            val sender = message.person
+            val outgoing = when {
+                sender == null -> true
+                userKey != null && !sender.key.isNullOrBlank() -> sender.key == userKey
+                userUri != null && !sender.uri.isNullOrBlank() -> sender.uri == userUri
+                else -> userName != null && sender.name?.toString() == userName
+            }
+            NotificationMessage(message.timestamp, sender?.name?.toString()?.take(128), text.take(2000), outgoing)
         }
         val shortcut = notification.shortcutId?.takeIf { it.isNotBlank() && it.length <= 256 }
         fun field(key: String) = extras.get(key)?.toString()?.takeIf { it.length in 1..64 }
@@ -57,7 +69,11 @@ object NotificationRichContent {
             }
             else -> null
         }
-        Chat(shortcut ?: route, style?.conversationTitle?.toString()?.take(160), messages, route)
+        val title = style?.conversationTitle?.toString()?.takeIf { it.isNotBlank() }
+            ?: if (style?.isGroupConversation == false && messages.lastOrNull()?.outgoing == true) {
+                messages.lastOrNull { !it.outgoing }?.sender
+            } else null
+        Chat(shortcut ?: route, title?.take(160), messages, route)
     }.getOrNull()
 
     // Never derive the destination from a message's text, sender name or embedded links.

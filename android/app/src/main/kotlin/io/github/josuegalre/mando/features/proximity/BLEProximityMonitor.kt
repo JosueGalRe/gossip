@@ -6,9 +6,10 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
-import android.bluetooth.le.AdvertiseCallback
 import android.bluetooth.le.AdvertiseData
-import android.bluetooth.le.AdvertiseSettings
+import android.bluetooth.le.AdvertisingSet
+import android.bluetooth.le.AdvertisingSetCallback
+import android.bluetooth.le.AdvertisingSetParameters
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
@@ -61,7 +62,8 @@ class BLEProximityMonitor(
     @Volatile private var tagMapWindow = -1L
     private val states = ConcurrentHashMap<String, ProximityState>()
     private var scanCallback: ScanCallback? = null
-    private var advertiseCallback: AdvertiseCallback? = null
+    private var advertisingSetCallback: AdvertisingSetCallback? = null
+    private var advertisingSet: AdvertisingSet? = null
     private var isRunning = false
 
     /** Whether this device (only meaningful for a phone — the only role that ever
@@ -219,6 +221,57 @@ class BLEProximityMonitor(
             return
         }
 
+        // INTERVAL_MEDIUM (~250 ms, the old ADVERTISE_MODE_BALANCED) still gives a scanner ~24 chances inside its 6 s
+        // LOSS_TIMEOUT_MS; INTERVAL_HIGH (~1 s) would leave ~6, too few against the multi-second gaps real hardware shows.
+        // HIGH power is what RSSI_THRESHOLD is calibrated for: a lower level shrinks the "nearby" radius and the Mac
+        // locks with the phone on the desk. Legacy and scannable: the PDU BluetoothLeAdvertiser.startAdvertising() sent.
+        val parameters = AdvertisingSetParameters.Builder()
+            .setLegacyMode(true)
+            .setConnectable(false)
+            .setScannable(true)
+            .setInterval(AdvertisingSetParameters.INTERVAL_MEDIUM)
+            .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_HIGH)
+            .build()
+        val callback = object : AdvertisingSetCallback() {
+            override fun onAdvertisingSetStarted(advertisingSet: AdvertisingSet?, txPower: Int, status: Int) {
+                if (status != ADVERTISE_SUCCESS) {
+                    Log.w(TAG, "BLE advertise failed to start: error $status")
+                } else if (advertisingSetCallback === this) {
+                    this@BLEProximityMonitor.advertisingSet = advertisingSet
+                }
+            }
+
+            override fun onAdvertisingDataSet(advertisingSet: AdvertisingSet?, status: Int) {
+                if (status != ADVERTISE_SUCCESS) Log.w(TAG, "BLE advertise data update failed: error $status")
+            }
+        }
+        advertisingSet = null
+        advertisingSetCallback = callback
+        advertiser.startAdvertisingSet(parameters, advertiseData(), null, null, null, callback)
+        scheduleRotation()
+    }
+
+    /** Swaps the payload of the running set in place. Stopping and restarting it left the phone silent for up to
+     *  17 s whenever it slept through the restart, long enough for the Mac to lock with the phone on the desk. */
+    @SuppressLint("MissingPermission") // the set exists only if startAdvertising() passed hasRequiredPermissions()
+    private fun refreshAdvertising() {
+        val set = advertisingSet ?: run {
+            // Not started (yet, or it failed): a full restart, as before.
+            stopAdvertising()
+            startAdvertising()
+            return
+        }
+        set.setAdvertisingData(advertiseData())
+        scheduleRotation()
+    }
+
+    /** The tag is only valid for its window: re-arm with the next one when it ends. */
+    private fun scheduleRotation() {
+        mainHandler.removeCallbacks(rotateAdvertisingRunnable)
+        mainHandler.postDelayed(rotateAdvertisingRunnable, BeaconTag.millisUntilNextWindow() + 1)
+    }
+
+    private fun advertiseData(): AdvertiseData {
         val fingerprint = BeaconTag.tag(identityKeyStore.beaconKey, BeaconTag.window())
         // Byte 10: capability flags. Bit 0 = hotspot available (willing to provide),
         // bit 1 = hotspot currently on. A single extra byte fits comfortably in the
@@ -233,75 +286,45 @@ class BLEProximityMonitor(
         if (hotspotOn) capabilityFlagsInt = capabilityFlagsInt or CAPABILITY_HOTSPOT_ON.toInt()
         val capabilityFlags = capabilityFlagsInt.toByte()
         val manufacturerData = MAGIC + fingerprint + byteArrayOf(capabilityFlags)
-
-        // BALANCED (~250 ms) still gives a scanner ~24 chances inside its 6 s LOSS_TIMEOUT_MS; LOW_POWER (~1 s) would leave
-        // ~6, too few against the multi-second gaps real hardware shows. HIGH power is what RSSI_THRESHOLD is calibrated
-        // for: a lower level shrinks the "nearby" radius and the Mac locks with the phone on the desk.
-        val settings = AdvertiseSettings.Builder()
-            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
-            .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
-            .setConnectable(false)
-            .build()
-        val data = AdvertiseData.Builder()
+        return AdvertiseData.Builder()
             .setIncludeDeviceName(false)
             .addManufacturerData(MANUFACTURER_ID, manufacturerData)
             .build()
-
-        val callback = object : AdvertiseCallback() {
-            override fun onStartFailure(errorCode: Int) {
-                Log.w(TAG, "BLE advertise failed to start: error $errorCode")
-            }
-        }
-        advertiseCallback = callback
-        advertiser.startAdvertising(settings, data, callback)
-        // The tag is only valid for its window: re-arm with the next one when it ends.
-        mainHandler.removeCallbacks(rotateAdvertisingRunnable)
-        mainHandler.postDelayed(rotateAdvertisingRunnable, BeaconTag.millisUntilNextWindow() + 1)
     }
 
-    /** Called from the "Provide Instant Hotspot" toggle (phone-only UI). Restarts
-     *  advertising immediately so the capability bit change is reflected on the air
-     *  right away, rather than waiting for the next natural advertise restart (e.g. a
-     *  Bluetooth radio cycle). No-ops (beyond updating the flag) if this device isn't
-     *  currently advertising — [startAdvertising] reads the current [hotspotAvailable]
-     *  value the next time it runs regardless. Idempotent: calling with the same value
-     *  twice just re-advertises the same payload. */
+    /** Called from the "Provide Instant Hotspot" toggle (phone-only UI). Updates the
+     *  advertisement immediately so the capability bit change is reflected on the air
+     *  right away, rather than waiting for the next tag rotation. No-ops (beyond
+     *  updating the flag) if this device isn't currently advertising — [startAdvertising]
+     *  reads the current [hotspotAvailable] value the next time it runs regardless.
+     *  Idempotent: calling with the same value twice just re-advertises the same payload. */
     fun setHotspotAvailable(enabled: Boolean) {
         if (hotspotAvailable == enabled) return
         hotspotAvailable = enabled
-        if (isRunning && deviceType == DeviceType.ANDROID_PHONE) {
-            stopAdvertising()
-            startAdvertising()
-        }
+        if (isRunning && deviceType == DeviceType.ANDROID_PHONE) refreshAdvertising()
     }
 
     /** Called from `HotspotStateManager`'s `WIFI_AP_STATE_CHANGED_ACTION` observer
      *  whenever this phone's actual hotspot on/off state changes — see [hotspotOn]'s
      *  doc comment for why this needs to be a BLE signal too, not just the mesh
-     *  broadcast. Same restart-advertising-immediately/idempotent contract as
-     *  [setHotspotAvailable]. */
+     *  broadcast. Same update-immediately/idempotent contract as [setHotspotAvailable]. */
     fun setHotspotOn(enabled: Boolean) {
         if (hotspotOn == enabled) return
         hotspotOn = enabled
-        if (isRunning && deviceType == DeviceType.ANDROID_PHONE) {
-            stopAdvertising()
-            startAdvertising()
-        }
+        if (isRunning && deviceType == DeviceType.ANDROID_PHONE) refreshAdvertising()
     }
 
     private val rotateAdvertisingRunnable = Runnable {
-        if (isRunning && deviceType == DeviceType.ANDROID_PHONE) {
-            stopAdvertising()
-            startAdvertising()
-        }
+        if (isRunning && deviceType == DeviceType.ANDROID_PHONE) refreshAdvertising()
     }
 
     @SuppressLint("MissingPermission")
     private fun stopAdvertising() {
         mainHandler.removeCallbacks(rotateAdvertisingRunnable)
+        advertisingSet = null
         val advertiser = bluetoothAdapter?.bluetoothLeAdvertiser ?: return
-        advertiseCallback?.let { advertiser.stopAdvertising(it) }
-        advertiseCallback = null
+        advertisingSetCallback?.let { advertiser.stopAdvertisingSet(it) }
+        advertisingSetCallback = null
     }
 
     @SuppressLint("MissingPermission")

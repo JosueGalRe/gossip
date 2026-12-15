@@ -104,9 +104,11 @@ Per-`deviceId` state, reset whenever it stops being observed:
   `didWakeNotification` (a dark wake posts no `didWake`), so nothing expires then, and the 15 seconds
   start over at the wake. Counting it locked the Mac the moment it woke, phone on the desk.
 
-At the advertise interval the phone uses (`ADVERTISE_MODE_BALANCED`, roughly one advertisement every
-~250ms, scanned with `allowDuplicates: true`), 6 seconds of total silence is still on the order of 24
-consecutive missed advertisements, not a hair-trigger. It was `ADVERTISE_MODE_LOW_LATENCY` (~100ms, ~60
+At the advertise interval the phone uses (`AdvertisingSetParameters.INTERVAL_MEDIUM`, what
+`ADVERTISE_MODE_BALANCED` was: roughly one advertisement every ~250ms, scanned with `allowDuplicates: true`),
+6 seconds of total silence is still on the order of 24 consecutive missed advertisements, not a hair-trigger.
+In practice a Mac hears far fewer: measured with the phone at −50 dBm on the desk, nothing arrived in about
+three of every four seconds, with silences of up to 6 s outside a tag rotation. It was `ADVERTISE_MODE_LOW_LATENCY` (~100ms, ~60
 missed) until that proved to be a needless background radio cost; `ADVERTISE_MODE_LOW_POWER` (~1s, ~6
 missed) is too few for this timeout. The TX power stays `ADVERTISE_TX_POWER_HIGH`: the −75 dBm floor is
 calibrated against it, and a lower level shrinks the "in range" radius. Revisit if real

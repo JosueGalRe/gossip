@@ -1,5 +1,5 @@
 // Modified for Mando from vmd1/gossip.
-import Foundation
+import AppKit
 import CoreBluetooth
 import CryptoKit
 import Combine
@@ -76,6 +76,8 @@ final class BLEProximityMonitor: NSObject, ObservableObject, CBCentralManagerDel
     private var states: [String: ProximityState] = [:]
     private var storeSubscription: AnyCancellable?
     private var staleTimer: Timer?
+    /// Between `willSleep` and `didWake`. Dark wakes don't post `didWake`, so they count as asleep too.
+    private var isAsleep = false
 
     private struct ProximityState {
         var consecutiveStrongHits: Int = 0
@@ -103,6 +105,21 @@ final class BLEProximityMonitor: NSObject, ObservableObject, CBCentralManagerDel
         }
         RunLoop.main.add(timer, forMode: .common)
         staleTimer = timer
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.systemWillSleep()
+        }
+        workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.systemDidWake()
+        }
+    }
+
+    func systemWillSleep() { isAsleep = true }
+
+    /// Nothing was scanned while asleep, so sleep is not absence: every device gets a full grace period from the wake.
+    func systemDidWake(at now: Date = Date()) {
+        isAsleep = false
+        for deviceId in states.keys { states[deviceId]?.lastSeenAt = now }
     }
 
     private func rebuildFingerprintMap(devices: [TrustedDevice]) {
@@ -187,6 +204,7 @@ final class BLEProximityMonitor: NSObject, ObservableObject, CBCentralManagerDel
     }
 
     func checkForStaleDevices(at now: Date = Date()) {
+        guard !isAsleep else { return }
         for (deviceId, state) in states where nearbyForLock.contains(deviceId) {
             let elapsed = now.timeIntervalSince(state.lastSeenAt)
             if elapsed > Self.lockTimeout { nearbyForLock.remove(deviceId) }

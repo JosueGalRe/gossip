@@ -100,6 +100,9 @@ Per-`deviceId` state, reset whenever it stops being observed:
 - **Lock on leave (Mac)**: wait **15 seconds** from the last qualifying advertisement before
   locking. A stationary phone can miss the 6-second window repeatedly. The nearby indicator
   and hotspot still expire after 6 seconds; the phone's manual lock command is immediate.
+  Sleep is not absence: nothing is scanned between `NSWorkspace.willSleepNotification` and
+  `didWakeNotification` (a dark wake posts no `didWake`), so nothing expires then, and the 15 seconds
+  start over at the wake. Counting it locked the Mac the moment it woke, phone on the desk.
 
 At the advertise interval the phone uses (`ADVERTISE_MODE_BALANCED`, roughly one advertisement every
 ~250ms, scanned with `allowDuplicates: true`), 6 seconds of total silence is still on the order of 24

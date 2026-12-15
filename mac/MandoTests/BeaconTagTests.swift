@@ -37,6 +37,23 @@ final class BeaconTagTests: XCTestCase {
         XCTAssertEqual(requests, 1)
     }
 
+    func testSleepIsNotAbsence() {
+        let ble = BLEProximityMonitor(trustedDevicesStore: .shared)
+        let start = Date()
+        ble.recordDetection(deviceId: "phone", rssi: -55, at: start)
+        ble.recordDetection(deviceId: "phone", rssi: -55, at: start)
+        ble.systemWillSleep()
+        // A dark wake runs the stale timer long after the last scan.
+        ble.checkForStaleDevices(at: start.addingTimeInterval(3600))
+        XCTAssertEqual(ble.nearbyForLock, ["phone"])
+        ble.systemDidWake(at: start.addingTimeInterval(7200))
+        ble.checkForStaleDevices(at: start.addingTimeInterval(7210))
+        XCTAssertEqual(ble.nearbyForLock, ["phone"])
+        // The phone left while the Mac slept: lock once the grace period runs out after the wake.
+        ble.checkForStaleDevices(at: start.addingTimeInterval(7216))
+        XCTAssertTrue(ble.nearbyForLock.isEmpty)
+    }
+
     private func data(hex: String) -> Data {
         Data(stride(from: 0, to: hex.count, by: 2).map { i in
             UInt8(hex[hex.index(hex.startIndex, offsetBy: i)..<hex.index(hex.startIndex, offsetBy: i + 2)], radix: 16)!

@@ -23,14 +23,17 @@ pub fn tag(key: &[u8], window: u64) -> [u8; TAG_LEN] {
     out
 }
 
-/// Tags a holder of `key` may be advertising now, allowing one window of clock skew either way.
-pub fn acceptable_tags(key: &[u8], unix_seconds: u64) -> [[u8; TAG_LEN]; 3] {
-    let w = window(unix_seconds);
-    [
-        tag(key, w.wrapping_sub(1)),
-        tag(key, w),
-        tag(key, w.wrapping_add(1)),
-    ]
+/// How many windows old a tag may be. A sleeping phone rotates late (its timer stops with the CPU), sometimes by
+/// minutes, and the Bluetooth stack already keeps one advertising address for 8–14 minutes.
+pub const MAX_TAG_AGE_WINDOWS: u64 = 15;
+
+/// Tags a holder of `key` may be advertising now: one window ahead (clock skew), the current one, and up to
+/// `MAX_TAG_AGE_WINDOWS` behind. Newest first.
+pub fn acceptable_tags(key: &[u8], unix_seconds: u64) -> Vec<[u8; TAG_LEN]> {
+    let next = window(unix_seconds).wrapping_add(1);
+    (0..=MAX_TAG_AGE_WINDOWS + 1)
+        .map(|age| tag(key, next.wrapping_sub(age)))
+        .collect()
 }
 
 /// Seconds until the current window ends.

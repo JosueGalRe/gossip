@@ -71,15 +71,14 @@ final class BeaconTagTests: XCTestCase {
         }
     }
 
-    func testAcceptableTagsCoverOneWindowOfSkewAndRotate() {
+    func testAcceptableTagsCoverSkewAndLateRotationAndRotate() {
         let key = Data(repeating: 7, count: 32)
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let w = BeaconTag.window(at: now)
         let tags = BeaconTag.acceptableTags(key: key, at: now)
-        XCTAssertEqual(tags.count, 3)
-        XCTAssertTrue(tags.contains(BeaconTag.tag(key: key, window: w)))
-        XCTAssertTrue(tags.contains(BeaconTag.tag(key: key, window: w - 1)))
-        XCTAssertTrue(tags.contains(BeaconTag.tag(key: key, window: w + 1)))
+        XCTAssertEqual(tags.count, 17)
+        for window in (w - 15)...(w + 1) { XCTAssertTrue(tags.contains(BeaconTag.tag(key: key, window: window))) }
+        XCTAssertFalse(tags.contains(BeaconTag.tag(key: key, window: w - 16)))
         XCTAssertFalse(tags.contains(BeaconTag.tag(key: key, window: w + 2)))
         // A different key (an outsider who only knows the public key) matches nothing.
         XCTAssertTrue(Set(BeaconTag.acceptableTags(key: Data(repeating: 8, count: 32), at: now)).isDisjoint(with: Set(tags)))

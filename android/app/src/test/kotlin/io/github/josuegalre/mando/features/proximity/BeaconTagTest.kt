@@ -30,13 +30,14 @@ class BeaconTagTest {
     }
 
     @Test
-    fun `acceptable tags cover one window of skew and nothing else`() {
+    fun `acceptable tags cover clock skew and late rotation and nothing else`() {
         val key = ByteArray(32) { 7 }
         val now = 1_700_000_000_000L
         val w = BeaconTag.window(now)
         val tags = BeaconTag.acceptableTags(key, now).map { it.toList() }
-        assertEquals(3, tags.size)
-        for (d in -1L..1L) assertTrue(tags.contains(BeaconTag.tag(key, w + d).toList()))
+        assertEquals(17, tags.size)
+        for (d in -15L..1L) assertTrue(tags.contains(BeaconTag.tag(key, w + d).toList()))
+        assertFalse(tags.contains(BeaconTag.tag(key, w - 16).toList()))
         assertFalse(tags.contains(BeaconTag.tag(key, w + 2).toList()))
         // An outsider with a different key matches nothing.
         val other = BeaconTag.acceptableTags(ByteArray(32) { 8 }, now).map { it.toList() }

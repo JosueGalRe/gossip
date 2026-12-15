@@ -43,10 +43,15 @@ alongside the mandatory 3-byte flags AD structure the platform adds automaticall
   (Earlier versions advertised a constant hash of the X25519 public key; anyone who knew that public key — it is
   in the roster gossip and the pairing QR — could replay it, and any passer-by could track the phone by it.)
   The key reaches trusted peers over the Noise-encrypted mesh (`ble.beacon_key`, `schema/message-types.md`), so
-  only they can compute the tag. A scanner accepts the tags for the previous, current and next window (one
-  window of clock skew) of every trusted device whose key it holds, and rebuilds that table as the window
-  moves. The advertiser re-arms with the next tag as each window ends. Vectors: `schema/ble-beacon-vectors.json`.
-  **Limits:** a recording of an advertisement can still be replayed for up to ~4 minutes (a relay attack); what
+  only they can compute the tag. A scanner accepts the tags from 15 windows back through the next one
+  (`MAX_TAG_AGE_WINDOWS`, plus one window of clock skew) of every trusted device whose key it holds, and rebuilds
+  that table as the window moves. The advertiser swaps the tag into its running advertising set
+  (`AdvertisingSet.setAdvertisingData`) as each window ends; restarting the advertisement instead left the phone
+  silent for up to 17 s. A sleeping phone rotates late, because its timer stops with the CPU: overnight the tag
+  fell more than one window behind and the Mac locked at second :15 of the minute, again and again. Fifteen windows
+  is about as long as the Bluetooth stack keeps one advertising address (7m54s–13m52s on a Pixel), so a longer
+  tag life links nothing an observer couldn't already link. Vectors: `schema/ble-beacon-vectors.json`.
+  **Limits:** a recording of an advertisement can still be replayed for up to ~17 minutes (a relay attack); what
   is gone is forging one from public information, and tracking by a constant identifier. BLE presence should
   still be treated as a convenience signal, not authentication.
 - **Byte 10 (optional): capability flags**, added for Instant Hotspot (`docs/ble-hotspot-protocol.md`).

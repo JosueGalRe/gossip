@@ -19,7 +19,7 @@ enum BeaconTag {
         GossipCoreKit.bleBeaconTag(key: key, window: window)
     }
 
-    /// Tags a device holding `key` may be advertising right now, allowing one window of clock skew either way.
+    /// Tags a device holding `key` may be advertising right now: one window ahead, up to 15 behind (a sleeping phone rotates late).
     static func acceptableTags(key: Data, at date: Date = Date()) -> [Data] {
         GossipCoreKit.bleAcceptableTags(key: key, unixSeconds: UInt64(max(0, date.timeIntervalSince1970)))
     }

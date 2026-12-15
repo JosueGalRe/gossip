@@ -184,7 +184,7 @@ do {
     check(id.signingPublicKey == derivedSigning, "signing public key derivation")
     let key = Data((1...32).map { UInt8($0) })
     check(bleBeaconTag(key: key, window: 0).count == 8, "beacon tag length")
-    check(bleAcceptableTags(key: key, unixSeconds: 600).count == 3, "three acceptable tags")
+    check(bleAcceptableTags(key: key, unixSeconds: 600).count == 17, "seventeen acceptable tags")
     let a = StreamCipher(profile: .screen, secret: key, sessionId: "s", firstEnd: true)
     let b = StreamCipher(profile: .screen, secret: key, sessionId: "s", firstEnd: false)
     let sealed = try a.seal(plaintext: Data("hello".utf8))

@@ -30,7 +30,7 @@ object BeaconTag {
 
     fun tag(key: ByteArray, window: Long): ByteArray = bleBeaconTag(key, window.toULong())
 
-    /** Tags a device holding [key] may be advertising right now, allowing one window of clock skew either way. */
+    /** Tags a device holding [key] may be advertising right now: one window ahead, up to 15 behind (a sleeping phone rotates late). */
     fun acceptableTags(key: ByteArray, nowMs: Long = System.currentTimeMillis()): List<ByteArray> =
         bleAcceptableTags(key, (maxOf(0L, nowMs) / 1000).toULong())
 

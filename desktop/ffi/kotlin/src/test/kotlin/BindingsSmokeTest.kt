@@ -164,7 +164,7 @@ class BindingsSmokeTest {
         assertContentEquals(id.signingPublicKey, signingPublicKey(id.signingSeed))
         val key = ByteArray(32) { (it + 1).toByte() }
         assertEquals(8, bleBeaconTag(key, 0uL).size)
-        assertEquals(3, bleAcceptableTags(key, 600uL).size)
+        assertEquals(17, bleAcceptableTags(key, 600uL).size)
         val a = StreamCipher(StreamProfile.SCREEN, key, "s", true)
         val b = StreamCipher(StreamProfile.SCREEN, key, "s", false)
         val sealed = a.seal("hello".toByteArray())

@@ -117,7 +117,7 @@ pub fn ble_beacon_tag(key: Vec<u8>, window: u64) -> Vec<u8> {
     beacon::tag(&key, window).to_vec()
 }
 
-/// Tags a holder of `key` may be advertising now (one window of clock skew either way).
+/// Tags a holder of `key` may be advertising now (one window ahead, up to `MAX_TAG_AGE_WINDOWS` behind).
 #[uniffi::export]
 pub fn ble_acceptable_tags(key: Vec<u8>, unix_seconds: u64) -> Vec<Vec<u8>> {
     beacon::acceptable_tags(&key, unix_seconds)

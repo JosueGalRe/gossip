@@ -37,6 +37,18 @@ final class BeaconTagTests: XCTestCase {
         XCTAssertEqual(requests, 1)
     }
 
+    func testLockWaitsOutASilenceMeasuredOnTheDesk() {
+        let ble = BLEProximityMonitor(trustedDevicesStore: .shared)
+        let start = Date()
+        ble.recordDetection(deviceId: "phone", rssi: -50, at: start)
+        ble.recordDetection(deviceId: "phone", rssi: -50, at: start)
+        // 15 s locked once with the phone on the desk.
+        ble.checkForStaleDevices(at: start.addingTimeInterval(20))
+        XCTAssertEqual(ble.nearbyForLock, ["phone"])
+        ble.checkForStaleDevices(at: start.addingTimeInterval(31))
+        XCTAssertTrue(ble.nearbyForLock.isEmpty)
+    }
+
     func testSleepIsNotAbsence() {
         let ble = BLEProximityMonitor(trustedDevicesStore: .shared)
         let start = Date()
@@ -47,10 +59,10 @@ final class BeaconTagTests: XCTestCase {
         ble.checkForStaleDevices(at: start.addingTimeInterval(3600))
         XCTAssertEqual(ble.nearbyForLock, ["phone"])
         ble.systemDidWake(at: start.addingTimeInterval(7200))
-        ble.checkForStaleDevices(at: start.addingTimeInterval(7210))
+        ble.checkForStaleDevices(at: start.addingTimeInterval(7220))
         XCTAssertEqual(ble.nearbyForLock, ["phone"])
         // The phone left while the Mac slept: lock once the grace period runs out after the wake.
-        ble.checkForStaleDevices(at: start.addingTimeInterval(7216))
+        ble.checkForStaleDevices(at: start.addingTimeInterval(7231))
         XCTAssertTrue(ble.nearbyForLock.isEmpty)
     }
 

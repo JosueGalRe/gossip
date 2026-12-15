@@ -102,11 +102,14 @@ Per-`deviceId` state, reset whenever it stops being observed:
   at all regardless of strength, which meant a device sitting right at the boundary — still audible,
   just weak — could advertise forever without ever being declared "gone," since something was always
   arriving even as the signal degraded. Weak-but-present and fully-absent now count the same way.
-- **Lock on leave (Mac)**: wait **15 seconds** from the last qualifying advertisement before
+- **Lock on leave (Mac)**: wait **30 seconds** from the last qualifying advertisement before
   locking. A stationary phone can miss the 6-second window repeatedly. The nearby indicator
   and hotspot still expire after 6 seconds; the phone's manual lock command is immediate.
+  Measured over half an hour with a Pixel at −40 to −60 dBm on the desk, the Mac heard nothing at
+  all for 10–12 s three times; 15 s still locked once (a silence of 16 s or more) with the phone
+  right there. Weak readings were rare, so these are reception gaps, not a lower RSSI floor's job.
   Sleep is not absence: nothing is scanned between `NSWorkspace.willSleepNotification` and
-  `didWakeNotification` (a dark wake posts no `didWake`), so nothing expires then, and the 15 seconds
+  `didWakeNotification` (a dark wake posts no `didWake`), so nothing expires then, and the 30 seconds
   start over at the wake. Counting it locked the Mac the moment it woke, phone on the desk.
 
 At the advertise interval the phone uses (`AdvertisingSetParameters.INTERVAL_MEDIUM`, what

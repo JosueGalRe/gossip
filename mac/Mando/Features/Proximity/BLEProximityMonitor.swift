@@ -22,7 +22,8 @@ final class BLEProximityMonitor: NSObject, ObservableObject, CBCentralManagerDel
     static let rssiThreshold = -75
     static let confirmHitCount = 2
     static let lossTimeout: TimeInterval = 6
-    static let lockTimeout: TimeInterval = 15
+    /// A phone on the desk went fully silent for 10–12 s a few times in half an hour, and once for 16 s or more.
+    static let lockTimeout: TimeInterval = 30
     static let capabilityHotspotAvailable: UInt8 = 0x01
     static let capabilityHotspotOn: UInt8 = 0x02
 
